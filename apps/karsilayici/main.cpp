@@ -492,6 +492,7 @@ void removeAll()
     fs::remove(app.data / "baglanti.gizli", e);
     fs::remove_all(guests(), e);
     fs::remove_all(app.data / "paket", e);
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\myGuard\\Gardi Misafir"); // misafirin kendi ayarları
     fs::remove(app.data, e); // başka bir şey varsa kalır
     MessageBoxW(app.window, (std::wstring(gone ? L"" : L"Güvenlik duvarı iznini silemedim; Windows Güvenliği'nde adı \"Gardi Karşılayıcı\".\n\n") + L"Kaldırdım. Kalan tek dosyayı silebilirsin:\n" + self().wstring()).c_str(),
                 kTitle, MB_OK);
