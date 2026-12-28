@@ -15,12 +15,13 @@ Qt'siz, saf C++17. Gardi bunu submodule olarak alır; ayrıca kurulması gereken
   bulamaz.
 - **Dosya:** Klasörler ve çok sayıda dosya; kopunca kaldığı yerden sürer, her dosyanın özeti denetlenir, var olanın üstüne
   hiçbir zaman yazılmaz.
+- **Misafir Gardi:** Ana bilgisayardaki Gardi kendi programını yollar, Karşılayıcı onu açar ve ikisinin haberlerini taşır.
+  Paket yalnızca eşleşilen bilgisayardan alınır; bağlantı kopunca misafir kapanır.
 - **Birden çok bilgisayar:** Ana bilgisayar istediği kadarıyla eşleşir.
 
 ## Daha olmayanlar
 
-Gardi'nin öbür ekrana geçmesi, Misafir Gardi'nin kendiliğinden inmesi, klavye ve fare, pano, klasör eşitleme. Bir program
-paketi gönderilirse Karşılayıcı şimdilik geri çevirir.
+Klavye ve fare, pano, klasör eşitleme, Karşılayıcı'dan geri dosya gönderme.
 
 Gönderen program kapanırsa yarım kalan gönderme unutulur; yeniden gönderilince baştan başlar.
 

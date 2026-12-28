@@ -49,6 +49,7 @@ public:
     bool listening() const { return m_port != 0; } // istenip de olmadıysa kapı başka programdadır
     uint16_t port() const { return m_port; }
     const Store& store() const { return m_store; }
+    void setPackage(const std::string& version); // yeni paket kuruldu: bundan sonraki bağlantılarda söylenir
     std::vector<Linked> links() const;
 
     // ---- dinleyen
@@ -94,6 +95,7 @@ private:
     const Options m_options;
     const Events m_events;
     Store m_store;
+    std::string m_package; // m_lock altında
     const std::array<uint8_t, 8> m_instance = randomArray<8>();
     std::atomic<bool> m_stop{false};
     uint16_t m_port = 0;

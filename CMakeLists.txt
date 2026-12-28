@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(gardi-link VERSION 0.1.0 LANGUAGES C CXX)
+project(gardi-link VERSION 0.2.0 LANGUAGES C CXX)
 
 # Gardi'ye submodule olarak eklenince yalnızca kütüphane derlenir
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -81,7 +81,8 @@ if(GARDI_LINK_ARAC)
     gardi_program(gardi-link)
 endif()
 if(GARDI_LINK_KARSILAYICI)
-    add_executable(Karsilayici WIN32 apps/karsilayici/main.cpp apps/karsilayici/karsilayici.rc)
+    configure_file(apps/karsilayici/karsilayici.rc.in ${CMAKE_CURRENT_BINARY_DIR}/karsilayici.rc @ONLY)
+    add_executable(Karsilayici WIN32 apps/karsilayici/main.cpp apps/karsilayici/Guest.h apps/karsilayici/Guest.cpp ${CMAKE_CURRENT_BINARY_DIR}/karsilayici.rc)
     # Öbür bilgisayara tek başına taşınır: Gardi'nin içinden derlenirken de yanında DLL istememeli
     set(kitaplik gardi_link)
     if(MSVC AND NOT GARDI_LINK_ANA)
@@ -90,7 +91,7 @@ if(GARDI_LINK_KARSILAYICI)
         set_target_properties(${kitaplik} Karsilayici PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     endif()
     gardi_program(Karsilayici ${kitaplik})
-    target_link_libraries(Karsilayici PRIVATE comctl32 shell32 ole32 uuid advapi32 user32 gdi32)
+    target_link_libraries(Karsilayici PRIVATE comctl32 shell32 ole32 uuid advapi32 user32 gdi32 version)
     if(MSVC)
         target_link_options(Karsilayici PRIVATE /MANIFEST:NO) # bizimki .rc'de
     elseif(MINGW)
@@ -100,6 +101,9 @@ endif()
 
 if(GARDI_LINK_TEST)
     enable_testing()
+    if(WIN32) # Karşılayıcı'nın açacağı sahte bir Misafir Gardi
+        add_executable(sahte-misafir tests/sahte-misafir.cpp)
+    endif()
     foreach(ad crypto parts station)
         add_executable(test_${ad} tests/${ad}.cpp tests/Test.h)
         gardi_program(test_${ad})

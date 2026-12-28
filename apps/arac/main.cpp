@@ -3,6 +3,7 @@
 //   gardi-link ara                        kablodaki eşleşme bekleyenleri bulur, kod sorar, eşleşir
 //   gardi-link esles <adres[:kapı]> <kod> bulmadan, adresle
 //   gardi-link gonder <dosya ya da klasör>...  eşleşilen bilgisayara gönderir, bitince çıkar
+//   gardi-link paket <surum-... klasörü> Misafir Gardi'yi gönderir (Gardi bunu kendisi yapar)
 //   gardi-link bekle                      bağlı kalır, gelen dosyaları alır, olanları yazar
 //   gardi-link dinle                      Karşılayıcı'nın yaptığını konsolda yapar
 //   gardi-link liste | unut <numara>
@@ -254,7 +255,7 @@ int run(Args args)
                 station.openPairing();
         }
     }
-    if (command != "ara" && command != "esles" && command != "gonder" && command != "bekle")
+    if (command != "ara" && command != "esles" && command != "gonder" && command != "paket" && command != "bekle")
         return usage();
 
     Station station(o, eventsFor(s));
@@ -335,7 +336,7 @@ int run(Args args)
     while (args.at < args.all.size())
         items.push_back(pathOf(args.next()));
     std::vector<std::string> skipped;
-    const auto id = items.empty() ? std::nullopt : station.send(peers.back().key, items, Cargo::Files, &skipped);
+    const auto id = items.empty() ? std::nullopt : station.send(peers.back().key, items, command == "paket" ? Cargo::Package : Cargo::Files, &skipped);
     for (const std::string& name : skipped)
         say("Gitmeyecek (okunamıyor ya da bir bağ): %s", name.c_str());
     if (!id) {

@@ -71,6 +71,7 @@ Station::Station(Options options, Events events)
     : m_options(std::move(options))
     , m_events(std::move(events))
     , m_store(m_options.data / "baglanti.gizli")
+    , m_package(m_options.package)
 {
     for (const Cargo c : {Cargo::Files, Cargo::Package})
         if (const fs::path folder = m_options.folder ? m_options.folder(c) : fs::path(); !folder.empty())
@@ -109,6 +110,12 @@ Station::~Station()
         links.swap(m_links);
     }
     links.clear();
+}
+
+void Station::setPackage(const std::string& version)
+{
+    const std::lock_guard<std::mutex> hold(m_lock);
+    m_package = version;
 }
 
 std::vector<Linked> Station::links() const
@@ -419,7 +426,12 @@ void Station::greet(std::unique_ptr<Channel> channel, bool caller, const std::st
     // Geri çağırmalar sahip değildir: ~Link onların bitmesini bekler. Sahip olsalardı Link'i kendi iş parçacığı yıkabilirdi.
     Link* const l = link.get();
     l->channel->start([this, l](Msg type, Reader& r) { onMessage(*l, type, r); }, [this, l](std::optional<Bye> bye) { onClosed(*l, bye); });
-    link->channel->send(Msg::Hello, Writer().text(m_options.name).text(m_options.version).text(m_options.package).out);
+    std::string package;
+    {
+        const std::lock_guard<std::mutex> hold(m_lock);
+        package = m_package;
+    }
+    link->channel->send(Msg::Hello, Writer().text(m_options.name).text(m_options.version).text(package).out);
 }
 
 void Station::onHello(Link& link, Reader& r)

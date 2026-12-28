@@ -56,6 +56,17 @@ eksikleri ister. Gelenler hedefteki gizli `.gardi-<numara>` klasöründe birikir
 Karşıdan gelen yollar: hedefin dışına çıkan, sürücü ya da aygıt adı taşıyan, Windows'un değiştireceği (sonu nokta ya da boşluk) hiçbir ad
 kabul edilmez.
 
+## 6. Misafir Gardi
+
+Eşleşilen arayan, `surum-<16 onaltılık hane>` adlı bir klasörü `Package` türüyle gönderir; hane içeriğinin özetidir. Karşılayıcı
+içinde `Gardi.exe` varsa yerine koyar, `Hello`'da o özeti söyler (arayan aynıysa bir daha göndermez) ve bağlı kaldıkça
+`Gardi.exe --misafir` çalıştırır. İki Gardi, başlığı `gardi` olan `Note` mesajlarıyla konuşur; Karşılayıcı bunları misafirin
+girişine ve çıkışına satır satır aktarır, ayrıca gelen dosyaları haber verir (`{"op":"paket",…}`).
+
+**Eşleşmek, o bilgisayara burada program çalıştırma izni vermektir.** Karşılayıcı bunu kodu gösterirken söyler.
+
+Pakette daha yeni bir `Karsilayici.exe` varsa çalışanın yerine geçer.
+
 ## Neye karşı korur, neye karşı korumaz
 
 | | |
@@ -64,5 +75,5 @@ kabul edilmez.
 | Eşleşirken araya giren | Kodu bilmiyorsa bir denemede bir kod tahmin edebilir. |
 | Sonradan araya giren | Kalıcı kimlikler sabitlendiği için iki tarafın yerine de geçemez. |
 | Aynı ağdaki yabancı | Eşleşme kapalıyken cevap alamaz. Kapının açık olduğunu bağlanmayı deneyerek anlayabilir. |
-| **Eşleşilmiş bilgisayar** | Dosya gönderebilir; hedef klasörün dışına yazamaz, var olanı ezemez. Gönderdiği dosyanın zararsız olduğunu kimse denetlemez. |
+| **Eşleşilmiş bilgisayar** | Dosya gönderebilir; hedef klasörün dışına yazamaz, var olanı ezemez. Gönderdiği dosyanın zararsız olduğunu kimse denetlemez. Dinleyende Misafir Gardi olarak program da çalıştırabilir. |
 | **Bu bilgisayarda çalışan başka bir program** | Aynı kullanıcıyla çalışıyorsa kimliği okuyabilir; buna karşı koruma yok. |

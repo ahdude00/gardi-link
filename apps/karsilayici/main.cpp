@@ -3,9 +3,13 @@
 // İlk açılışta kendini kullanıcının klasörüne kopyalar, yönetici onayıyla güvenlik duvarına yalnızca bu program, bu kapı ve
 // yalnızca aynı ağdaki bilgisayarlar için bir izin ekler, Windows ile başlar. "Kaldır" hepsini geri alır.
 //
+// Eşleştiği bilgisayardaki Gardi, kendi programını da yollar; Karşılayıcı onu açar ve ikisinin arasında haber taşır (Guest).
+//
 //   --sessiz              penceresiz başlar (Windows açılırken)
+//   --guncelle            Misafir Gardi'nin paketinden çıkan yeni sürüm: çalışanın yerine geçer
 //   --izin | --izin-sil   yönetici olarak: güvenlik duvarı kuralı
 //   --deneme <klasör>     hiçbir şey kurmadan o klasörle çalışır; kodu <klasör>\kod.txt'ye yazar (derleme sunucusu)
+#include "Guest.h"
 #include "Station.h"
 
 #include <windows.h>
@@ -13,6 +17,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include <deque>
 #include <fstream>
 
 using namespace gardi;
@@ -22,7 +27,7 @@ namespace {
 constexpr wchar_t kClass[] = L"GardiKarsilayici", kTitle[] = L"Gardi Karşılayıcı";
 constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", kRunName[] = L"GardiKarsilayici";
 constexpr wchar_t kOwnKey[] = L"Software\\myGuard\\GardiKarsilayici";
-constexpr UINT kUpdate = WM_APP + 1, kTray = WM_APP + 2, kShow = WM_APP + 3;
+constexpr UINT kUpdate = WM_APP + 1, kTray = WM_APP + 2, kShow = WM_APP + 3, kTask = WM_APP + 4;
 enum Id { Main = 100, Folder, Remove, Open, Quit };
 
 std::wstring wide(const std::string& s) { return pathOf(s).wstring(); }
@@ -101,6 +106,32 @@ bool elevated(const fs::path& exe, const wchar_t* argument, HWND owner)
     return code == 0;
 }
 
+uint64_t versionOf(const fs::path& exe)
+{
+    DWORD unused = 0;
+    const DWORD n = GetFileVersionInfoSizeW(exe.c_str(), &unused);
+    std::vector<BYTE> data(n);
+    VS_FIXEDFILEINFO* info = nullptr;
+    UINT size = 0;
+    if (!n || !GetFileVersionInfoW(exe.c_str(), 0, n, data.data()) || !VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &size) || !info)
+        return 0;
+    return uint64_t(info->dwFileVersionMS) << 32 | info->dwFileVersionLS;
+}
+
+// Çalışan Karşılayıcı'yı kapatır; kapandıysa ya da zaten yoksa true
+bool closeOther()
+{
+    for (int i = 0; i < 100; ++i) {
+        const HWND other = FindWindowW(kClass, nullptr);
+        if (!other)
+            break;
+        if (i == 0)
+            PostMessageW(other, WM_COMMAND, Quit, 0);
+        Sleep(100);
+    }
+    return !FindWindowW(kClass, nullptr);
+}
+
 bool installed()
 {
     DWORD v = 0, n = sizeof v;
@@ -125,10 +156,16 @@ bool install(HWND owner)
     const fs::path to = place();
     if (!fs::equivalent(self(), to, e)) {
         fs::create_directories(to.parent_path(), e);
-        if (!CopyFileW(self().c_str(), to.c_str(), FALSE))
+        bool copied = false; // az önce kapanan eskisi dosyayı bir an daha tutabilir
+        for (int i = 0; i < 30 && !copied; ++i) {
+            copied = CopyFileW(self().c_str(), to.c_str(), FALSE) != 0;
+            if (!copied)
+                Sleep(100);
+        }
+        if (!copied)
             return false;
     }
-    if (!elevated(to, L"--izin", owner))
+    if (!installed() && !elevated(to, L"--izin", owner)) // kural yola göredir, güncellemede durur
         return false;
     const DWORD one = 1;
     RegSetKeyValueW(HKEY_CURRENT_USER, kOwnKey, L"Izin", REG_DWORD, &one, sizeof one);
@@ -149,8 +186,22 @@ struct App {
     std::mutex lock; // aşağıdakiler Station'ın iş parçacıklarından da yazılır
     std::string code;
     std::wstring news;
+    std::deque<std::function<void()>> tasks; // pencerenin iş parçacığında yapılacaklar
+
+    Guest guest;
+    Key guestOf{};          // misafirin konuştuğu bilgisayar
+    bool guestHere = false; // o bilgisayar bağlı
+    ULONGLONG guestSince = 0;
 } app;
 
+void onUi(std::function<void()> f)
+{
+    {
+        const std::lock_guard<std::mutex> hold(app.lock);
+        app.tasks.push_back(std::move(f));
+    }
+    PostMessageW(app.window, kTask, 0, 0);
+}
 void refresh() { PostMessageW(app.window, kUpdate, 0, 0); }
 void tellNews(const std::wstring& s)
 {
@@ -161,6 +212,91 @@ void tellNews(const std::wstring& s)
     refresh();
 }
 
+// ---------------------------------------------------------------- Misafir Gardi
+
+fs::path guests() { return app.data / "misafir"; }
+fs::path current() // kurulu olan; yoksa boş
+{
+    std::ifstream f(guests() / "simdiki.txt");
+    std::string name;
+    std::getline(f, name);
+    std::error_code e;
+    return !name.empty() && fs::exists(guests() / pathOf(name) / "Gardi.exe", e) ? guests() / pathOf(name) : fs::path();
+}
+// "surum-" ve 16 onaltılık hane: paketin içeriğinin özeti
+bool isPackage(const std::string& name)
+{
+    return name.size() == 22 && name.compare(0, 6, "surum-") == 0 && name.find_first_not_of("0123456789abcdef", 6) == std::string::npos;
+}
+
+std::string quoted(const std::string& s)
+{
+    std::string out = "\"";
+    for (const char c : s) {
+        char code[8];
+        if (c == '"' || c == '\\')
+            (out += '\\') += c;
+        else if (uint8_t(c) < 0x20) {
+            std::snprintf(code, sizeof code, "\\u%04x", unsigned(uint8_t(c)));
+            out += code;
+        } else
+            out += c;
+    }
+    return out + '"';
+}
+
+void openGuest()
+{
+    const fs::path dir = current();
+    if (!app.guestHere || dir.empty() || app.guest.running())
+        return;
+    app.guestSince = GetTickCount64();
+    const Key peer = app.guestOf;
+    const bool ok = app.guest.start(dir / "Gardi.exe", [peer](const std::string& line) { app.station->note(peer, "gardi", bytesOf(line)); },
+                                    [] {
+                                        onUi([] {
+                                            app.guest.stop();
+                                            if (GetTickCount64() - app.guestSince > 60000)
+                                                openGuest(); // çalışırken kapandı: yeniden
+                                            else
+                                                tellNews(L"Gardi burada açılamadı; dosyalar yine gelir.");
+                                        });
+                                    });
+    if (!ok)
+        tellNews(L"Gardi burada açılamadı; dosyalar yine gelir.");
+}
+
+// Eşleştiğimiz bilgisayar programını yolladı: yerine konur, eskisinin yerine açılır
+void takePackage(const fs::path& from)
+{
+    const std::string name = utf8(from.filename());
+    std::error_code e;
+    if (!isPackage(name) || !fs::exists(from / "Gardi.exe", e)) {
+        fs::remove_all(from, e);
+        return;
+    }
+    app.guest.stop();
+    const fs::path to = guests() / pathOf(name);
+    fs::create_directories(guests(), e);
+    fs::remove_all(to, e);
+    fs::rename(from, to, e);
+    if (e)
+        return tellNews(L"Gardi'yi yerine koyamadım.");
+    std::ofstream(guests() / "simdiki.txt", std::ios::trunc) << name;
+    for (fs::directory_iterator it(guests(), e); !e && it != fs::directory_iterator(); it.increment(e)) {
+        std::error_code gone;
+        if (isPackage(utf8(it->path().filename())) && it->path() != to)
+            fs::remove_all(it->path(), gone);
+    }
+    app.station->setPackage(name.substr(6));
+    const fs::path newer = to / "Karsilayici.exe";
+    if (!app.trial && versionOf(newer) > versionOf(self())) {
+        ShellExecuteW(nullptr, L"open", newer.c_str(), L"--guncelle", nullptr, SW_SHOWNORMAL); // bizi kapatır, yerimize geçer
+        return;
+    }
+    openGuest();
+}
+
 void startStation()
 {
     Station::Options o;
@@ -168,10 +304,14 @@ void startStation()
     o.name = computer();
     o.version = GARDI_LINK_SURUM;
     o.listen = true;
+    if (const fs::path dir = current(); !dir.empty())
+        o.package = utf8(dir.filename()).substr(6);
     o.folder = [](Cargo c) {
-        if (c != Cargo::Files) // Misafir Gardi'yi kurmak daha yok: alınıp da çalıştırılmayan bir program durmasın
-            return fs::path();
         std::error_code e;
+        if (c == Cargo::Package) {
+            fs::create_directories(app.data / "paket", e);
+            return app.data / "paket";
+        }
         fs::create_directories(app.incoming, e);
         return app.incoming;
     };
@@ -189,13 +329,65 @@ void startStation()
         refresh();
     };
     e.paired = [](const std::optional<Peer>& p, Failure f) { tellNews(p ? wide(p->name) + L" ile eşleştik." : wide(text(f)) + L"."); };
-    e.linked = [](const Linked&) { refresh(); };
-    e.unlinked = [](const Key&, Failure) { refresh(); };
+    e.linked = [](const Linked& l) {
+        refresh();
+        onUi([key = l.key] {
+            if (app.guestHere && app.guestOf != key)
+                return; // misafir başka bir bilgisayarın yanında
+            app.guestOf = key;
+            app.guestHere = true;
+            openGuest();
+        });
+    };
+    e.unlinked = [](const Key& key, Failure) {
+        refresh();
+        onUi([key] {
+            if (app.guestOf != key)
+                return;
+            app.guestHere = false;
+            app.guest.stop();
+            for (const Linked& l : app.station->links()) { // başka bir bilgisayar da bağlıysa ona açılır
+                app.guestOf = l.key;
+                app.guestHere = true;
+                openGuest();
+                break;
+            }
+        });
+    };
+    e.note = [](const Key& key, const std::string& title, const Bytes& body) {
+        if (title == "gardi")
+            onUi([key, line = std::string(body.begin(), body.end())] {
+                if (app.guestHere && app.guestOf == key)
+                    app.guest.send(line);
+            });
+    };
     e.progress = [](const Progress& p) {
+        if (p.cargo == Cargo::Package)
+            return tellNews(L"Gardi buraya taşınıyor…");
         const int percent = p.bytes ? int(p.done * 100 / p.bytes) : 0;
         tellNews((p.incoming ? L"Geliyor: " : L"Gidiyor: ") + wide(p.name) + L"  %" + std::to_wstring(percent));
     };
     e.finished = [](const Progress& p, const Outcome& o) {
+        if (p.cargo == Cargo::Package) {
+            if (o.how == Outcome::Ok && o.places.size() == 1) {
+                tellNews(L"");
+                onUi([at = o.places[0]] { takePackage(at); });
+            } else {
+                tellNews(L"Gardi buraya taşınamadı.");
+                onUi([places = o.places] {
+                    std::error_code e;
+                    for (const fs::path& at : places)
+                        fs::remove_all(at, e);
+                });
+            }
+            return;
+        }
+        if (p.incoming)
+            onUi([key = p.peer, line = "{\"op\":\"paket\",\"sonuc\":" + std::to_string(int(o.how)) + ",\"eksik\":" + std::to_string(o.missedCount) + ",\"ad\":" + quoted(p.name)
+                               + ",\"yer\":" + quoted(o.places.empty() ? "" : utf8(o.places[0])) + "}"] {
+                if (app.guestHere && app.guestOf == key)
+                    app.guest.send(line);
+            });
         switch (o.how) {
         case Outcome::Ok: tellNews(wide(p.name) + (p.items > 1 ? L" ve öbürleri geldi." : L" geldi.")); break;
         case Outcome::Partial: tellNews(wide(p.name) + L" geldi, " + std::to_wstring(o.missedCount) + L" dosya alınamadı."); break;
@@ -229,7 +421,7 @@ void update()
         small_ = L"Kapım (47610) başka bir programda. Onu kapatıp beni yeniden aç.";
     } else if (!code.empty()) {
         big = wide(code.substr(0, 3) + " " + code.substr(3));
-        small_ = L"Ana bilgisayarda bu kodu yaz. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
+        small_ = L"Ana bilgisayarda bu kodu yaz; oradaki Gardi buraya da uğrayabilecek. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
         button = L"Vazgeç";
     } else {
         folder = true;
@@ -291,12 +483,15 @@ void removeAll()
 {
     if (MessageBoxW(app.window, L"Karşılayıcı kaldırılsın mı? Eşleştiğin bilgisayarları unuturum; gelen dosyaların yerinde kalır.", kTitle, MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
+    app.guest.stop();
     app.station.reset();
     startWithWindows(false);
     const bool gone = elevated(self(), L"--izin-sil", app.window);
     RegDeleteTreeW(HKEY_CURRENT_USER, kOwnKey);
     std::error_code e;
     fs::remove(app.data / "baglanti.gizli", e);
+    fs::remove_all(guests(), e);
+    fs::remove_all(app.data / "paket", e);
     fs::remove(app.data, e); // başka bir şey varsa kalır
     MessageBoxW(app.window, (std::wstring(gone ? L"" : L"Güvenlik duvarı iznini silemedim; Windows Güvenliği'nde adı \"Gardi Karşılayıcı\".\n\n") + L"Kaldırdım. Kalan tek dosyayı silebilirsin:\n" + self().wstring()).c_str(),
                 kTitle, MB_OK);
@@ -382,6 +577,16 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     case kUpdate: update(); return 0;
     case kShow: show(); return 0;
+    case kTask: {
+        std::deque<std::function<void()>> all;
+        {
+            const std::lock_guard<std::mutex> hold(app.lock);
+            all.swap(app.tasks);
+        }
+        for (const auto& f : all)
+            f();
+        return 0;
+    }
     case kTray:
         if (LOWORD(lp) == WM_LBUTTONUP) {
             show();
@@ -427,8 +632,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
     app.silent = first == L"--sessiz";
     app.trial = first == L"--deneme" && !second.empty();
 
+    if (first == L"--guncelle") {
+        if (!installed() || !closeOther() || !install(nullptr))
+            return 1;
+        ShellExecuteW(nullptr, L"open", place().c_str(), L"--sessiz", nullptr, SW_SHOWNORMAL);
+        return 0;
+    }
+
     HANDLE single = nullptr;
     if (!app.trial) {
+        // Elle açılan daha yeni bir sürüm, çalışan eskinin yerine geçer
+        std::error_code same;
+        if (installed() && !fs::equivalent(self(), place(), same) && versionOf(self()) > versionOf(place()) && closeOther() && install(nullptr)) {
+            ShellExecuteW(nullptr, L"open", place().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            return 0;
+        }
         single = CreateMutexW(nullptr, TRUE, L"Local\\GardiKarsilayici");
         if (GetLastError() == ERROR_ALREADY_EXISTS) {
             if (const HWND other = FindWindowW(kClass, nullptr)) {
@@ -472,6 +690,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+    app.guest.stop();
     app.station.reset();
     CoUninitialize();
     return 0;

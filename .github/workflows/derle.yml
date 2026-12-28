@@ -73,6 +73,22 @@ jobs:
             if ((Get-Content -LiteralPath "$d\k\gelen\$ad\iç klasör\çiğ köfte 🎉.txt") -ne 'merhaba') { throw "Türkçe ad tutmuyor: $ad" }
           }
           if (@(Get-ChildItem "$d\k\gelen" -Force).Count -ne 2) { throw "Ara klasör kaldı" }
+          # Misafir Gardi: paket gelir, yerine konur, bağlıyken çalışır, bağlantı kopunca kapanır
+          $m = New-Item -ItemType Directory -Force "$d\surum-0123456789abcdef"; Copy-Item build\Release\sahte-misafir.exe "$m\Gardi.exe"
+          & $arac --veri "$d\a" paket "$m"; if ($LASTEXITCODE) { throw "Paket gönderilemedi" }
+          $yer = "$d\k\misafir\surum-0123456789abcdef"
+          Bekle 'paket yerinde' { Test-Path "$yer\Gardi.exe" }
+          & $arac --veri "$d\a" gonder "$d\Tatil\iç klasör"; if ($LASTEXITCODE) { throw "Gönderilemedi" }
+          Bekle 'misafir duydu ve kapandı' { (Test-Path "$yer\duyduklari.txt") -and (Get-Content "$yer\duyduklari.txt" -Encoding UTF8 | Select-Object -Last 1) -eq 'kapandi' }
+          $duydu = Get-Content "$yer\duyduklari.txt" -Encoding UTF8; $duydu
+          $p = $duydu | Where-Object { $_ -match '"paket"' } | Select-Object -Last 1 | ConvertFrom-Json
+          if ($p.sonuc -ne 0 -or $p.ad -ne 'iç klasör' -or -not (Test-Path -LiteralPath $p.yer)) { throw "Misafire yanlış söylendi: $p" }
+          Start-Sleep 1; if (Get-Process Gardi -ErrorAction Ignore) { throw "Misafir kapanmadı" }
+          # Adı pakete benzemeyen bir şey çalıştırılmaz
+          $z = New-Item -ItemType Directory -Force "$d\zararli"; Copy-Item build\Release\sahte-misafir.exe "$z\Gardi.exe"
+          & $arac --veri "$d\a" paket "$z"; Start-Sleep 1
+          if ((Get-ChildItem "$d\k\misafir" -Directory).Count -ne 1 -or (Get-ChildItem "$d\k\paket" -Force)) { throw "Tanımadığı paketi sakladı" }
+          Remove-Item "$d\k\gelen\iç klasör" -Recurse
           $k.Refresh(); if ($k.HasExited) { throw "Karşılayıcı kapandı" }
           "pencere: $($k.MainWindowTitle), bellek $([int]($k.WorkingSet64 / 1MB)) MB"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
