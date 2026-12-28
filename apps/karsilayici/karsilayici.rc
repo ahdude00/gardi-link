@@ -1,0 +1,3 @@
+#include <windows.h>
+1 ICON "gardi.ico"
+1 RT_MANIFEST "karsilayici.manifest"

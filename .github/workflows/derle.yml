@@ -1,0 +1,93 @@
+name: Derleme
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.denetim }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        denetim: ["OFF", "adres", "is"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo sysctl vm.mmap_rnd_bits=28 # yarış denetimi yeni çekirdeklerde bunu ister
+          cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGARDI_LINK_SANITIZE=${{ matrix.denetim }}
+          cmake --build build --parallel
+      - run: ctest --test-dir build -V --parallel 3
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Derle
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release --parallel
+          exit $LASTEXITCODE
+      - name: Sınamalar
+        run: ctest --test-dir build -C Release -V --parallel 3
+      - name: Programların kendisi
+        timeout-minutes: 4
+        run: |
+          # Karşılayıcı'nın penceresi ile komut satırı aracı: bul, eşleş, iki kez gönder
+          $d = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\deneme"; $arac = "build\Release\gardi-link.exe"
+          $k = Start-Process build\Release\Karsilayici.exe '--deneme', "`"$d\k`"" -PassThru
+          function Bekle($ne, $is) { for ($i = 0; $i -lt 100; $i++) { if (& $is) { return }; Start-Sleep -Milliseconds 200 }; throw "Olmadı: $ne" }
+          Bekle 'kod' { (Test-Path "$d\k\kod.txt") -and (Get-Content "$d\k\kod.txt") -match '^\d{6}$' }
+          $kod = Get-Content "$d\k\kod.txt"
+          & $arac --veri "$d\yanlis" esles 127.0.0.1 $(if ($kod -eq '000000') { '000001' } else { '000000' })
+          if ($LASTEXITCODE -ne 1) { throw "Yanlış kod kabul edildi" }
+          $kod | & $arac --veri "$d\a" --her-yer ara
+          if ($LASTEXITCODE) {
+            Write-Host "::warning::Ağ kartı üzerinden bulunamadı, adresle deneniyor"
+            & $arac --veri "$d\a" esles 127.0.0.1 $kod; if ($LASTEXITCODE) { throw "Eşleşemedi" }
+          }
+          New-Item -ItemType Directory -Force "$d\Tatil\iç klasör" | Out-Null
+          Set-Content -LiteralPath "$d\Tatil\iç klasör\çiğ köfte 🎉.txt" 'merhaba'
+          $b = New-Object byte[] 50000000; [Random]::new(1).NextBytes($b); [IO.File]::WriteAllBytes("$d\Tatil\buyuk.bin", $b)
+          foreach ($i in 1, 2) { & $arac --veri "$d\a" gonder "$d\Tatil"; if ($LASTEXITCODE) { throw "Gönderilemedi" } }
+          Get-ChildItem "$d\k\gelen" -Recurse -Force | ForEach-Object FullName
+          foreach ($ad in 'Tatil', 'Tatil (2)') {
+            if ((Get-FileHash "$d\k\gelen\$ad\buyuk.bin").Hash -ne (Get-FileHash "$d\Tatil\buyuk.bin").Hash) { throw "İçerik tutmuyor: $ad" }
+            if ((Get-Content -LiteralPath "$d\k\gelen\$ad\iç klasör\çiğ köfte 🎉.txt") -ne 'merhaba') { throw "Türkçe ad tutmuyor: $ad" }
+          }
+          if (@(Get-ChildItem "$d\k\gelen" -Force).Count -ne 2) { throw "Ara klasör kaldı" }
+          $k.Refresh(); if ($k.HasExited) { throw "Karşılayıcı kapandı" }
+          "pencere: $($k.MainWindowTitle), bellek $([int]($k.WorkingSet64 / 1MB)) MB"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $r = New-Object Drawing.Bitmap $s.Width, $s.Height
+          [Drawing.Graphics]::FromImage($r).CopyFromScreen(0, 0, 0, 0, $r.Size); $r.Save("$d\ekran.png")
+          Stop-Process $k
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ekran
+          path: ${{ runner.temp }}/deneme/ekran.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gardi-link-windows
+          path: |
+            build/Release/Karsilayici.exe
+            build/Release/gardi-link.exe

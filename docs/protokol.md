@@ -1,0 +1,68 @@
+# Protokol
+
+Sürüm 1. TCP ve UDP 47610. Sayılar küçük uçlu, metinler UTF-8 ve önünde 16 bit uzunlukları var.
+
+Kendi şifreleme yöntemimiz yok, yayımlanmış iki protokol kullanılıyor:
+
+- **CPace** (draft-irtf-cfrg-cpace-21, CPACE-X25519-SHA512): altı haneli koddan güçlü bir ortak anahtar çıkarır.
+- **Noise** (sürüm 34, `Noise_XX_25519_ChaChaPoly_BLAKE2b`, eşleşirken `XXpsk3`): her bağlantıda yeni anahtarlar, iki tarafın
+  kalıcı kimliğinin kanıtı.
+
+İkisi de `tests/crypto.cpp`'de yayımlanmış resmî değerlerle sınanır.
+
+## 1. Bulma (UDP)
+
+Arayan, kablo saydığı her ağ kartında IPv4 yayınıyla ve `ff12::6761:7264:6c6b` grubuyla sorar: 16 baytlık rastgele bir sayı ve
+aradığı her tanıdık için `BLAKE2b(ortak sır, "ariyorum" + sayı)`. Dinleyen yalnızca kendi işaretini tanırsa ya da eşleşme ekranı
+açıksa cevap verir. Cevap sorudan uzun olmaz.
+
+Buradaki hiçbir şey kimlik kanıtı değildir; yalnızca nereye bağlanılacağını söyler.
+
+Arayan dinlemez: soketini bir kapıya bağlamaz, yalnızca gönderdiği sorunun cevabını alır.
+
+## 2. Selamlaşma (TCP)
+
+Altı bayt: `GRDL`, sürüm, kip (1 bağlan, 2 eşleş). Dinleyen aynı biçimde cevap verir; son bayt sonuçtur (0 tamam, 1 başka sürüm,
+2 eşleşme kapalı, 3 meşgul). İki tarafın dedikleri el sıkışmasının özetine girer: araya giren biri sürümü ya da kipi değiştiremez.
+
+## 3. Eşleşme
+
+1. Arayan: 16 baytlık görüşme numarası ve CPace payı
+2. Dinleyen: CPace payı
+3. Arayan: kodu bildiğinin kanıtı
+4. Dinleyen: kanıt tuttuysa kendi kanıtı, tutmadıysa boş
+5. Noise XXpsk3; psk, CPace anahtarından türetilir
+6. İki taraf `Hello` der; arayan kaydeder ve `Paired` der, dinleyen kaydeder ve geri söyler
+
+Kanıtı önce arayan verir. Yanlış deneme böylece sayılabilir, deneyen de kendi kodunun yanlışlığından başka bir şey öğrenmez. Üç
+yanlışta kod değişir, beşinci koddan sonra ekran kapanır: rastgele deneyen birinin şansı en çok 15 / 1 000 000.
+
+## 4. Bağlantı
+
+Noise XX. Arayan, dinleyenin kimliği beklediği değilse kendi kimliğini söylemeden kapatır. Dinleyen tanımadığı birine
+bunu şifreli olarak söyleyip kapatır.
+
+Sonraki her mesaj: 16 bit uzunluk, ChaCha20-Poly1305 ile şifreli içerik. İçeriğin ilk baytı türüdür (`src/Protocol.h`).
+Bilinmeyen tür atlanır. İki saniye söyleyecek bir şeyi olmayan `Ping` der; yedi saniye ses gelmezse bağlantı kopmuş sayılır.
+
+## 5. Dosya
+
+Gönderen listeyi verir (`Offer`), alan dosyaları tek tek ister (`Want`: hangi dosya, hangi bayttan sonra), gönderen parçaları
+(`Data`) ve sonunda BLAKE2b-256 özetini yollar (`FileEnd`), alan sonucu bildirir (`Done`).
+
+Alan taraf istediği için sürdürme kendiliğinden gelir: bağlantı yeniden kurulunca aynı liste aynı numarayla önerilir, alan yalnızca
+eksikleri ister. Gelenler hedefteki gizli `.gardi-<numara>` klasöründe birikir, hepsi bitince yerine konur.
+
+Karşıdan gelen yollar: hedefin dışına çıkan, sürücü ya da aygıt adı taşıyan, Windows'un değiştireceği (sonu nokta ya da boşluk) hiçbir ad
+kabul edilmez.
+
+## Neye karşı korur, neye karşı korumaz
+
+| | |
+|---|---|
+| Ağı dinleyen | Dosyaları, adları, kimin kiminle eşleştiğini göremez. Trafiğin varlığını ve boyunu görür. |
+| Eşleşirken araya giren | Kodu bilmiyorsa bir denemede bir kod tahmin edebilir. |
+| Sonradan araya giren | Kalıcı kimlikler sabitlendiği için iki tarafın yerine de geçemez. |
+| Aynı ağdaki yabancı | Eşleşme kapalıyken cevap alamaz. Kapının açık olduğunu bağlanmayı deneyerek anlayabilir. |
+| **Eşleşilmiş bilgisayar** | Dosya gönderebilir; hedef klasörün dışına yazamaz, var olanı ezemez. Gönderdiği dosyanın zararsız olduğunu kimse denetlemez. |
+| **Bu bilgisayarda çalışan başka bir program** | Aynı kullanıcıyla çalışıyorsa kimliği okuyabilir; buna karşı koruma yok. |

@@ -1,1 +1,72 @@
 # gardi-link
+
+[Gardi](https://github.com/ahdude00/DesktopMascot)'nin iki bilgisayar arasında gidip gelmesini sağlayan bağlantı çekirdeği.
+Kabloyla bağlı bilgisayarı bulur, altı haneli bir kodla eşleşir, dosyaları şifreli bir bağlantıdan taşır.
+
+Qt'siz, saf C++17. Gardi bunu submodule olarak alır; ayrıca kurulması gereken bir kütüphane yoktur.
+
+## Neler var
+
+- **Yön:** Ana bilgisayar yalnızca arar, öbürü dinler. Windows'ta dinlemek yönetici izni istediği için ana bilgisayarda hiçbir
+  izin gerekmez.
+- **Bulma:** Yalnızca kabloda (başka ağa çıkmayan Ethernet kartında) sorar. Eşleşme ekranı kapalı olan bilgisayar, onu
+  tanımayan kimseye cevap vermez.
+- **Eşleşme:** Kod tek kullanımlıktır, beş dakika geçerlidir, üç yanlışta değişir. Ağı dinleyen kodu sonradan deneyerek
+  bulamaz.
+- **Dosya:** Klasörler ve çok sayıda dosya; kopunca kaldığı yerden sürer, her dosyanın özeti denetlenir, var olanın üstüne
+  hiçbir zaman yazılmaz.
+- **Birden çok bilgisayar:** Ana bilgisayar istediği kadarıyla eşleşir.
+
+## Daha olmayanlar
+
+Gardi'nin öbür ekrana geçmesi, Misafir Gardi'nin kendiliğinden inmesi, klavye ve fare, pano, klasör eşitleme. Bir program
+paketi gönderilirse Karşılayıcı şimdilik geri çevirir.
+
+Gönderen program kapanırsa yarım kalan gönderme unutulur; yeniden gönderilince baştan başlar.
+
+## Deneme
+
+Programlar GitHub'daki her derlemenin (Actions) çıktısında, `gardi-link-windows` adıyla durur. İmzasızdırlar: Windows ilk
+açılışta uyarabilir (**Ek bilgi → Yine de çalıştır**).
+
+**İkinci bilgisayar:** `Karsilayici.exe`'yi aç, **Başla** de, Windows'un sorusunu onayla. Bir kod gösterir. Kendini
+`%LOCALAPPDATA%\Programs\GardiKarsilayici` klasörüne kopyalar, güvenlik duvarına yalnızca aynı ağdaki bilgisayarlar için bir
+izin ekler ve Windows ile başlar. Gelenler `İndirilenler\Gardi` klasörüne konur. Penceresindeki **Kaldır** bunları geri alır.
+
+**Ana bilgisayar:** `gardi-link.exe`'nin klasöründe bir komut istemi aç:
+
+```bat
+gardi-link ara
+gardi-link gonder "C:\bir\klasor"
+gardi-link bekle
+```
+
+`ara` kabloda bulamazsa `gardi-link --her-yer ara` bütün ağlarda sorar.
+
+## Derleme
+
+```bash
+cmake -B build
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Linux'ta kütüphane, komut satırı aracı ve sınamalar derlenir; `-DGARDI_LINK_SANITIZE=adres` bellek, `=is` yarış denetimi ekler.
+
+## Kullanma
+
+`src/Station.h` tek giriş kapısıdır:
+
+```cpp
+gardi::Station::Options o;
+o.data = ...;    // kimliğin durduğu klasör
+o.name = "Kasa";
+o.folder = [](gardi::Cargo) { return indirilenler; };
+gardi::Station::Events e;
+e.linked = [](const gardi::Linked& l) { /* arka plandaki bir iş parçacığından çağrılır */ };
+gardi::Station station(o, e);
+```
+
+Protokolün ayrıntısı ve neye karşı koruyup neye karşı korumadığı: [docs/protokol.md](docs/protokol.md).
+
+Şifreleme [Monocypher](https://monocypher.org) 4.0.2 ile yapılır (`third_party/monocypher`, BSD-2 ya da CC-0).

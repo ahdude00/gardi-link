@@ -1,0 +1,478 @@
+// Karşılayıcı: öbür bilgisayarda bir kez açılan küçük program. Kabloyu bekler, kodla eşleşir, gönderilen dosyaları alır.
+//
+// İlk açılışta kendini kullanıcının klasörüne kopyalar, yönetici onayıyla güvenlik duvarına yalnızca bu program, bu kapı ve
+// yalnızca aynı ağdaki bilgisayarlar için bir izin ekler, Windows ile başlar. "Kaldır" hepsini geri alır.
+//
+//   --sessiz              penceresiz başlar (Windows açılırken)
+//   --izin | --izin-sil   yönetici olarak: güvenlik duvarı kuralı
+//   --deneme <klasör>     hiçbir şey kurmadan o klasörle çalışır; kodu <klasör>\kod.txt'ye yazar (derleme sunucusu)
+#include "Station.h"
+
+#include <windows.h>
+#include <commctrl.h>
+#include <shellapi.h>
+#include <shlobj.h>
+
+#include <fstream>
+
+using namespace gardi;
+
+namespace {
+
+constexpr wchar_t kClass[] = L"GardiKarsilayici", kTitle[] = L"Gardi Karşılayıcı";
+constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", kRunName[] = L"GardiKarsilayici";
+constexpr wchar_t kOwnKey[] = L"Software\\myGuard\\GardiKarsilayici";
+constexpr UINT kUpdate = WM_APP + 1, kTray = WM_APP + 2, kShow = WM_APP + 3;
+enum Id { Main = 100, Folder, Remove, Open, Quit };
+
+std::wstring wide(const std::string& s) { return pathOf(s).wstring(); }
+
+fs::path known(const KNOWNFOLDERID& id)
+{
+    PWSTR p = nullptr;
+    fs::path out;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &p)))
+        out = p;
+    CoTaskMemFree(p);
+    return out;
+}
+fs::path self()
+{
+    std::wstring s(32768, 0);
+    s.resize(GetModuleFileNameW(nullptr, s.data(), DWORD(s.size())));
+    return s;
+}
+fs::path place() { return known(FOLDERID_LocalAppData) / "Programs" / "GardiKarsilayici" / "Karsilayici.exe"; }
+
+std::string computer()
+{
+    wchar_t name[256];
+    DWORD n = 256;
+    return GetComputerNameExW(ComputerNameDnsHostname, name, &n) ? utf8(fs::path(name)) : "Bilgisayar";
+}
+
+// ---------------------------------------------------------------- kurulum
+
+// Yalnızca System32'deki netsh; komut satırını biz kurarız, dışarıdan bir şey girmez
+bool netsh(const std::wstring& arguments)
+{
+    wchar_t dir[MAX_PATH];
+    if (!GetSystemDirectoryW(dir, MAX_PATH))
+        return false;
+    const std::wstring exe = std::wstring(dir) + L"\\netsh.exe";
+    std::wstring line = L"\"" + exe + L"\" advfirewall firewall " + arguments;
+    STARTUPINFOW si{sizeof si};
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+        return false;
+    WaitForSingleObject(pi.hProcess, 30000);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return code == 0;
+}
+
+int firewall(bool on)
+{
+    const std::wstring name = L"name=\"Gardi Karşılayıcı\"";
+    netsh(L"delete rule " + name); // yoksa hata verir, önemi yok
+    if (!on)
+        return 0;
+    const std::wstring common = L"add rule " + name + L" dir=in action=allow profile=any remoteip=localsubnet program=\"" + self().wstring() + L"\" localport=" + std::to_wstring(kPort) + L" protocol=";
+    return netsh(common + L"TCP") && netsh(common + L"UDP") ? 0 : 1;
+}
+
+bool elevated(const fs::path& exe, const wchar_t* argument, HWND owner)
+{
+    SHELLEXECUTEINFOW i{sizeof i};
+    i.fMask = SEE_MASK_NOCLOSEPROCESS;
+    i.hwnd = owner;
+    i.lpVerb = L"runas";
+    const std::wstring file = exe.wstring();
+    i.lpFile = file.c_str();
+    i.lpParameters = argument;
+    if (!ShellExecuteExW(&i) || !i.hProcess)
+        return false; // "Hayır" dendi
+    WaitForSingleObject(i.hProcess, 60000);
+    DWORD code = 1;
+    GetExitCodeProcess(i.hProcess, &code);
+    CloseHandle(i.hProcess);
+    return code == 0;
+}
+
+bool installed()
+{
+    DWORD v = 0, n = sizeof v;
+    std::error_code e;
+    return RegGetValueW(HKEY_CURRENT_USER, kOwnKey, L"Izin", RRF_RT_REG_DWORD, nullptr, &v, &n) == ERROR_SUCCESS && v == 1 && fs::exists(place(), e);
+}
+
+void startWithWindows(bool on)
+{
+    if (on) {
+        const std::wstring v = L"\"" + place().wstring() + L"\" --sessiz";
+        RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunName, REG_SZ, v.c_str(), DWORD((v.size() + 1) * sizeof(wchar_t)));
+    } else {
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunName);
+    }
+}
+
+// Yerine kopyalar, izni alır, oradan başlatır
+bool install(HWND owner)
+{
+    std::error_code e;
+    const fs::path to = place();
+    if (!fs::equivalent(self(), to, e)) {
+        fs::create_directories(to.parent_path(), e);
+        if (!CopyFileW(self().c_str(), to.c_str(), FALSE))
+            return false;
+    }
+    if (!elevated(to, L"--izin", owner))
+        return false;
+    const DWORD one = 1;
+    RegSetKeyValueW(HKEY_CURRENT_USER, kOwnKey, L"Izin", REG_DWORD, &one, sizeof one);
+    startWithWindows(true);
+    return true;
+}
+
+// ---------------------------------------------------------------- pencere
+
+struct App {
+    HWND window = nullptr, big = nullptr, small_ = nullptr, main = nullptr, folder = nullptr, remove = nullptr;
+    HFONT fontBig = nullptr, fontSmall = nullptr;
+    NOTIFYICONDATAW tray{sizeof tray};
+    bool trial = false, silent = false;
+    fs::path data, incoming;
+    std::unique_ptr<Station> station;
+
+    std::mutex lock; // aşağıdakiler Station'ın iş parçacıklarından da yazılır
+    std::string code;
+    std::wstring news;
+} app;
+
+void refresh() { PostMessageW(app.window, kUpdate, 0, 0); }
+void tellNews(const std::wstring& s)
+{
+    {
+        const std::lock_guard<std::mutex> hold(app.lock);
+        app.news = s;
+    }
+    refresh();
+}
+
+void startStation()
+{
+    Station::Options o;
+    o.data = app.data;
+    o.name = computer();
+    o.version = GARDI_LINK_SURUM;
+    o.listen = true;
+    o.folder = [](Cargo c) {
+        if (c != Cargo::Files) // Misafir Gardi'yi kurmak daha yok: alınıp da çalıştırılmayan bir program durmasın
+            return fs::path();
+        std::error_code e;
+        fs::create_directories(app.incoming, e);
+        return app.incoming;
+    };
+    Station::Events e;
+    e.code = [](const std::string& c) {
+        {
+            const std::lock_guard<std::mutex> hold(app.lock);
+            app.code = c;
+        }
+        if (app.trial) {
+            const fs::path at = app.data / "kod.txt", temp = app.data / "kod.yeni";
+            std::ofstream(temp) << c;
+            MoveFileExW(temp.c_str(), at.c_str(), MOVEFILE_REPLACE_EXISTING);
+        }
+        refresh();
+    };
+    e.paired = [](const std::optional<Peer>& p, Failure f) { tellNews(p ? wide(p->name) + L" ile eşleştik." : wide(text(f)) + L"."); };
+    e.linked = [](const Linked&) { refresh(); };
+    e.unlinked = [](const Key&, Failure) { refresh(); };
+    e.progress = [](const Progress& p) {
+        const int percent = p.bytes ? int(p.done * 100 / p.bytes) : 0;
+        tellNews((p.incoming ? L"Geliyor: " : L"Gidiyor: ") + wide(p.name) + L"  %" + std::to_wstring(percent));
+    };
+    e.finished = [](const Progress& p, const Outcome& o) {
+        switch (o.how) {
+        case Outcome::Ok: tellNews(wide(p.name) + (p.items > 1 ? L" ve öbürleri geldi." : L" geldi.")); break;
+        case Outcome::Partial: tellNews(wide(p.name) + L" geldi, " + std::to_wstring(o.missedCount) + L" dosya alınamadı."); break;
+        case Outcome::Cancelled: tellNews(wide(p.name) + L": vazgeçildi."); break;
+        case Outcome::NoSpace: tellNews(L"Diskte " + wide(p.name) + L" için yer yok."); break;
+        default: tellNews(wide(p.name) + L" alınamadı."); break;
+        }
+    };
+    app.station = std::make_unique<Station>(std::move(o), std::move(e));
+    if (app.station->listening() && app.station->store().peers().empty())
+        app.station->openPairing();
+}
+
+void update()
+{
+    std::wstring big, small_, button, tip = kTitle;
+    std::string code;
+    std::wstring news;
+    {
+        const std::lock_guard<std::mutex> hold(app.lock);
+        code = app.code;
+        news = app.news;
+    }
+    bool folder = false;
+    if (!app.station) {
+        big = L"Merhaba!";
+        small_ = L"Bu bilgisayarı ana bilgisayardaki Gardi'ye bağlayacağım. Windows bir kez izin isteyecek: yalnızca kablonun ve aynı ağın ucundaki bilgisayarlar bana ulaşabilsin diye.";
+        button = L"Başla";
+    } else if (!app.station->listening()) {
+        big = L"Dinleyemiyorum";
+        small_ = L"Kapım (47610) başka bir programda. Onu kapatıp beni yeniden aç.";
+    } else if (!code.empty()) {
+        big = wide(code.substr(0, 3) + " " + code.substr(3));
+        small_ = L"Ana bilgisayarda bu kodu yaz. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
+        button = L"Vazgeç";
+    } else {
+        folder = true;
+        const auto links = app.station->links();
+        const bool any = !app.station->store().peers().empty();
+        big = links.empty() ? (any ? L"Kabloyu bekliyorum" : L"Eşleşme kapandı") : L"Bağlı";
+        std::wstring names;
+        for (const Linked& l : links)
+            names += (names.empty() ? L"" : L", ") + wide(l.name);
+        small_ = links.empty() ? (any ? L"Takınca kendiliğinden bağlanacağım. Bu pencereyi kapatabilirsin." : L"Yeni bir kod için düğmeye bas.") : names;
+        if (!news.empty())
+            small_ += L"\n\n" + news;
+        button = L"Bilgisayar ekle";
+        tip = std::wstring(kTitle) + L": " + big;
+    }
+    SetWindowTextW(app.big, big.c_str());
+    SetWindowTextW(app.small_, small_.c_str());
+    SetWindowTextW(app.main, button.c_str());
+    ShowWindow(app.main, button.empty() ? SW_HIDE : SW_SHOW);
+    ShowWindow(app.folder, folder ? SW_SHOW : SW_HIDE);
+    ShowWindow(app.remove, app.station && !app.trial ? SW_SHOW : SW_HIDE);
+    wcsncpy_s(app.tray.szTip, tip.c_str(), _TRUNCATE);
+    Shell_NotifyIconW(NIM_MODIFY, &app.tray);
+}
+
+void layout()
+{
+    const int dpi = int(GetDpiForWindow(app.window));
+    const auto px = [dpi](int v) { return MulDiv(v, dpi, 96); };
+    if (app.fontBig)
+        DeleteObject(app.fontBig);
+    if (app.fontSmall)
+        DeleteObject(app.fontSmall);
+    const auto font = [&](int size, int weight) {
+        return CreateFontW(-px(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    };
+    app.fontBig = font(36, FW_SEMIBOLD);
+    app.fontSmall = font(15, FW_NORMAL);
+    RECT r;
+    GetClientRect(app.window, &r);
+    const int m = px(24), w = r.right - 2 * m, h = px(34), y = r.bottom - m - h;
+    SetWindowPos(app.big, nullptr, m, px(22), w, px(52), SWP_NOZORDER);
+    SetWindowPos(app.small_, nullptr, m, px(84), w, y - px(96), SWP_NOZORDER);
+    SetWindowPos(app.main, nullptr, m, y, px(140), h, SWP_NOZORDER);
+    SetWindowPos(app.folder, nullptr, m + px(150), y, px(130), h, SWP_NOZORDER);
+    SetWindowPos(app.remove, nullptr, r.right - m - px(90), y, px(90), h, SWP_NOZORDER);
+    SendMessageW(app.big, WM_SETFONT, WPARAM(app.fontBig), TRUE);
+    for (HWND c : {app.small_, app.main, app.folder, app.remove})
+        SendMessageW(c, WM_SETFONT, WPARAM(app.fontSmall), TRUE);
+}
+
+void show()
+{
+    ShowWindow(app.window, SW_SHOWNORMAL);
+    SetForegroundWindow(app.window);
+}
+
+void removeAll()
+{
+    if (MessageBoxW(app.window, L"Karşılayıcı kaldırılsın mı? Eşleştiğin bilgisayarları unuturum; gelen dosyaların yerinde kalır.", kTitle, MB_YESNO | MB_ICONQUESTION) != IDYES)
+        return;
+    app.station.reset();
+    startWithWindows(false);
+    const bool gone = elevated(self(), L"--izin-sil", app.window);
+    RegDeleteTreeW(HKEY_CURRENT_USER, kOwnKey);
+    std::error_code e;
+    fs::remove(app.data / "baglanti.gizli", e);
+    fs::remove(app.data, e); // başka bir şey varsa kalır
+    MessageBoxW(app.window, (std::wstring(gone ? L"" : L"Güvenlik duvarı iznini silemedim; Windows Güvenliği'nde adı \"Gardi Karşılayıcı\".\n\n") + L"Kaldırdım. Kalan tek dosyayı silebilirsin:\n" + self().wstring()).c_str(),
+                kTitle, MB_OK);
+    DestroyWindow(app.window);
+}
+
+LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+    static const UINT taskbar = RegisterWindowMessageW(L"TaskbarCreated");
+    switch (m) {
+    case WM_CREATE: {
+        app.window = w;
+        const HINSTANCE inst = GetModuleHandleW(nullptr);
+        const auto child = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int id) {
+            return CreateWindowExW(0, cls, text, WS_CHILD | style, 0, 0, 0, 0, w, HMENU(INT_PTR(id)), inst, nullptr);
+        };
+        app.big = child(L"STATIC", L"", WS_VISIBLE | SS_NOPREFIX, 0);
+        app.small_ = child(L"STATIC", L"", WS_VISIBLE | SS_NOPREFIX, 0);
+        app.main = child(L"BUTTON", L"", WS_TABSTOP, Main);
+        app.folder = child(L"BUTTON", L"Gelenleri aç", WS_TABSTOP, Folder);
+        app.remove = child(L"BUTTON", L"Kaldır", WS_TABSTOP, Remove);
+        app.tray.hWnd = w;
+        app.tray.uID = 1;
+        app.tray.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+        app.tray.uCallbackMessage = kTray;
+        app.tray.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+        wcsncpy_s(app.tray.szTip, kTitle, _TRUNCATE);
+        Shell_NotifyIconW(NIM_ADD, &app.tray);
+        layout();
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        const RECT* r = reinterpret_cast<const RECT*>(lp);
+        SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        layout();
+        return 0;
+    }
+    case WM_CTLCOLORSTATIC:
+        SetBkColor(HDC(wp), GetSysColor(COLOR_WINDOW));
+        return LRESULT(GetSysColorBrush(COLOR_WINDOW));
+    case WM_COMMAND:
+        switch (LOWORD(wp)) {
+        case Main:
+            if (!app.station) {
+                EnableWindow(app.main, FALSE);
+                if (install(w)) {
+                    // Kural yerindeki kopya içindir: gerisini o sürdürür
+                    std::error_code e;
+                    if (fs::equivalent(self(), place(), e)) {
+                        startStation();
+                    } else {
+                        ReleaseMutex(HANDLE(GetPropW(w, L"tek")));
+                        CloseHandle(HANDLE(RemovePropW(w, L"tek")));
+                        ShellExecuteW(nullptr, L"open", place().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                        DestroyWindow(w);
+                        return 0;
+                    }
+                } else {
+                    MessageBoxW(w, L"İzin olmadan öbür bilgisayar bana ulaşamaz. Hazır olunca yeniden \"Başla\" de.", kTitle, MB_OK | MB_ICONINFORMATION);
+                }
+                EnableWindow(app.main, TRUE);
+            } else {
+                bool open;
+                {
+                    const std::lock_guard<std::mutex> hold(app.lock);
+                    open = !app.code.empty();
+                    app.news.clear();
+                }
+                open ? app.station->closePairing() : app.station->openPairing();
+            }
+            update();
+            break;
+        case Folder: {
+            std::error_code e;
+            fs::create_directories(app.incoming, e);
+            ShellExecuteW(w, L"open", app.incoming.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            break;
+        }
+        case Remove: removeAll(); break;
+        case Open: show(); break;
+        case Quit: DestroyWindow(w); break;
+        }
+        return 0;
+    case kUpdate: update(); return 0;
+    case kShow: show(); return 0;
+    case kTray:
+        if (LOWORD(lp) == WM_LBUTTONUP) {
+            show();
+        } else if (LOWORD(lp) == WM_RBUTTONUP) {
+            const HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, Open, L"Aç");
+            AppendMenuW(menu, MF_STRING, Quit, L"Kapat");
+            POINT p;
+            GetCursorPos(&p);
+            SetForegroundWindow(w);
+            TrackPopupMenu(menu, TPM_RIGHTBUTTON, p.x, p.y, 0, w, nullptr);
+            DestroyMenu(menu);
+        }
+        return 0;
+    case WM_CLOSE: // beklemeyi sürdürür; kapatmak bildirim alanındaki simgeden
+        if (app.station)
+            ShowWindow(w, SW_HIDE);
+        else
+            DestroyWindow(w);
+        return 0;
+    case WM_DESTROY:
+        Shell_NotifyIconW(NIM_DELETE, &app.tray);
+        PostQuitMessage(0);
+        return 0;
+    }
+    if (m == taskbar) // Explorer yeniden başladı
+        Shell_NotifyIconW(NIM_ADD, &app.tray);
+    return DefWindowProcW(w, m, wp, lp);
+}
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
+{
+    int n = 0;
+    wchar_t** v = CommandLineToArgvW(GetCommandLineW(), &n);
+    const std::wstring first = n > 1 ? v[1] : L"", second = n > 2 ? v[2] : L"";
+    LocalFree(v);
+    if (first == L"--izin")
+        return firewall(true);
+    if (first == L"--izin-sil")
+        return firewall(false);
+    app.silent = first == L"--sessiz";
+    app.trial = first == L"--deneme" && !second.empty();
+
+    HANDLE single = nullptr;
+    if (!app.trial) {
+        single = CreateMutexW(nullptr, TRUE, L"Local\\GardiKarsilayici");
+        if (GetLastError() == ERROR_ALREADY_EXISTS) {
+            if (const HWND other = FindWindowW(kClass, nullptr)) {
+                DWORD pid = 0;
+                GetWindowThreadProcessId(other, &pid);
+                AllowSetForegroundWindow(pid);
+                PostMessageW(other, kShow, 0, 0);
+            }
+            return 0;
+        }
+    }
+    (void)CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    app.data = app.trial ? fs::path(second) : known(FOLDERID_LocalAppData) / "myGuard" / "GardiKarsilayici";
+    app.incoming = app.trial ? app.data / "gelen" : known(FOLDERID_Downloads) / "Gardi";
+    std::error_code e;
+    fs::create_directories(app.data, e);
+
+    WNDCLASSEXW c{sizeof c};
+    c.lpfnWndProc = proc;
+    c.hInstance = inst;
+    c.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    c.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
+    c.lpszClassName = kClass;
+    RegisterClassExW(&c);
+    const UINT dpi = GetDpiForSystem();
+    const HWND w = CreateWindowExW(0, kClass, kTitle, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
+                                   MulDiv(480, dpi, 96), MulDiv(320, dpi, 96), nullptr, nullptr, inst, nullptr);
+    if (!w)
+        return 1;
+    SetPropW(w, L"tek", single);
+    // Kural yalnızca yerindeki kopya için geçerli; başka bir yerden açılan önce onu günceller ("Başla")
+    if (app.trial || (installed() && fs::equivalent(self(), place(), e)))
+        startStation();
+    update();
+    if (!app.silent)
+        show();
+    MSG m;
+    while (GetMessageW(&m, nullptr, 0, 0) > 0)
+        if (!IsDialogMessageW(w, &m)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    app.station.reset();
+    CoUninitialize();
+    return 0;
+}

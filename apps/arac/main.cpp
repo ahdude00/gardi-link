@@ -1,0 +1,359 @@
+// gardi-link: çekirdeği Gardi olmadan denemek için komut satırı aracı. Ana bilgisayarda yönetici izni istemez, dinlemez.
+//
+//   gardi-link ara                        kablodaki eşleşme bekleyenleri bulur, kod sorar, eşleşir
+//   gardi-link esles <adres[:kapı]> <kod> bulmadan, adresle
+//   gardi-link gonder <dosya ya da klasör>...  eşleşilen bilgisayara gönderir, bitince çıkar
+//   gardi-link bekle                      bağlı kalır, gelen dosyaları alır, olanları yazar
+//   gardi-link dinle                      Karşılayıcı'nın yaptığını konsolda yapar
+//   gardi-link liste | unut <numara>
+// Seçenekler (en başta): --veri <klasör>   --gelen <klasör>   --her-yer (kablo dışındaki ağlarda da ara)
+#include "Station.h"
+
+#include <cstdio>
+#include <iostream>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#else
+#include <unistd.h>
+#endif
+
+using namespace gardi;
+using namespace std::chrono_literals;
+
+namespace {
+
+std::mutex outLock;
+template <typename... A>
+void say(const char* format, A... a)
+{
+    const std::lock_guard<std::mutex> hold(outLock);
+    if constexpr (sizeof...(a) == 0)
+        std::fputs(format, stdout);
+    else
+        std::printf(format, a...);
+    std::printf("\n");
+    std::fflush(stdout);
+}
+
+fs::path home()
+{
+#ifdef _WIN32
+    PWSTR p = nullptr;
+    fs::path out;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &p)))
+        out = p;
+    CoTaskMemFree(p);
+    return out / "Gardi" / "link-arac";
+#else
+    const char* h = std::getenv("HOME");
+    return fs::path(h ? h : ".") / ".gardi-link";
+#endif
+}
+std::string computer()
+{
+#ifdef _WIN32
+    wchar_t name[256];
+    DWORD n = 256;
+    if (GetComputerNameExW(ComputerNameDnsHostname, name, &n))
+        return utf8(fs::path(name));
+#else
+    char name[256] = "";
+    if (gethostname(name, sizeof name - 1) == 0)
+        return name;
+#endif
+    return "bilgisayar";
+}
+
+std::string size(uint64_t n)
+{
+    char b[32];
+    if (n >= 1u << 30)
+        std::snprintf(b, sizeof b, "%.1f GB", double(n) / (1u << 30));
+    else if (n >= 1u << 20)
+        std::snprintf(b, sizeof b, "%.1f MB", double(n) / (1u << 20));
+    else
+        std::snprintf(b, sizeof b, "%.0f KB", double(n) / 1024);
+    return b;
+}
+const char* text(Outcome::How h)
+{
+    switch (h) {
+    case Outcome::Ok: return "tamam";
+    case Outcome::Partial: return "bir kısmı alınamadı";
+    case Outcome::Cancelled: return "vazgeçildi";
+    case Outcome::NoSpace: return "karşıda yer yok";
+    case Outcome::Refused: return "karşı taraf kabul etmedi";
+    case Outcome::Failed: return "olmadı";
+    }
+    return "";
+}
+
+struct Args {
+    std::vector<std::string> all;
+    size_t at = 0;
+    std::string next() { return at < all.size() ? all[at++] : std::string(); }
+    bool take(const char* name)
+    {
+        if (at < all.size() && all[at] == name)
+            return ++at;
+        return false;
+    }
+};
+
+struct State {
+    std::mutex lock;
+    std::condition_variable wake;
+    std::vector<Found> found;
+    std::optional<Failure> paired;
+    std::vector<std::pair<TransferId, Outcome>> finished;
+    std::map<TransferId, std::chrono::steady_clock::time_point> told, began;
+
+    template <typename F>
+    bool wait(std::chrono::milliseconds limit, F f)
+    {
+        std::unique_lock<std::mutex> hold(lock);
+        return wake.wait_for(hold, limit, f);
+    }
+};
+
+Station::Events eventsFor(State& s)
+{
+    Station::Events e;
+    e.code = [](const std::string& c) {
+        if (c.empty())
+            say("Eşleşme kapandı.");
+        else
+            say("Kod: %s", c.c_str());
+    };
+    e.found = [&s](const std::vector<Found>& f) {
+        const std::lock_guard<std::mutex> hold(s.lock);
+        s.found = f;
+        s.wake.notify_all();
+    };
+    e.paired = [&s](const std::optional<Peer>& p, Failure f) {
+        if (p)
+            say("Eşleşti: %s", p->name.c_str());
+        else
+            say("Eşleşme olmadı: %s", gardi::text(f));
+        const std::lock_guard<std::mutex> hold(s.lock);
+        s.paired = f;
+        s.wake.notify_all();
+    };
+    e.linked = [](const Linked& l) { say("Bağlandı: %s", l.name.c_str()); };
+    e.unlinked = [](const Key&, Failure f) { say("Bağlantı koptu: %s", gardi::text(f)); };
+    e.progress = [&s](const Progress& p) {
+        const auto now = std::chrono::steady_clock::now();
+        {
+            const std::lock_guard<std::mutex> hold(s.lock);
+            s.began.try_emplace(p.id, now);
+            auto& last = s.told[p.id];
+            if (now - last < 1s)
+                return;
+            last = now;
+        }
+        say("%s %s: %s / %s", p.incoming ? "Geliyor" : "Gidiyor", p.name.c_str(), size(p.done).c_str(), size(p.bytes).c_str());
+    };
+    e.finished = [&s](const Progress& p, const Outcome& o) {
+        double seconds = 0;
+        {
+            const std::lock_guard<std::mutex> hold(s.lock);
+            if (const auto it = s.began.find(p.id); it != s.began.end())
+                seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - it->second).count();
+        }
+        say("%s %s: %s (%u dosya, %s, %.1f sn)", p.incoming ? "Geldi" : "Gitti", p.name.c_str(), text(o.how), o.saved, size(p.bytes).c_str(), seconds);
+        for (const std::string& m : o.missed)
+            say("  alınamadı: %s", m.c_str());
+        for (const fs::path& at : o.places)
+            say("  -> %s", utf8(at).c_str());
+        const std::lock_guard<std::mutex> hold(s.lock);
+        s.finished.emplace_back(p.id, o);
+        s.wake.notify_all();
+    };
+    e.note = [](const Key&, const std::string& title, const Bytes& b) { say("Haber: %s %s", title.c_str(), std::string(b.begin(), b.end()).c_str()); };
+    return e;
+}
+
+std::string ask(const char* question)
+{
+    std::printf("%s", question);
+    std::fflush(stdout);
+    std::string line;
+    std::getline(std::cin, line);
+    return line;
+}
+
+int usage()
+{
+    say("gardi-link ara\ngardi-link esles <adres[:kapi]> <kod>\ngardi-link gonder <dosya ya da klasor>...\ngardi-link bekle\ngardi-link dinle\ngardi-link liste\ngardi-link unut <numara>\n\n"
+        "Seçenekler, en başta: --veri <klasör>  --gelen <klasör>  --her-yer");
+    return 2;
+}
+
+int run(Args args)
+{
+    Station::Options o;
+    o.data = home();
+    fs::path incoming;
+    bool wide = false;
+    for (;;) {
+        if (args.take("--veri"))
+            o.data = pathOf(args.next());
+        else if (args.take("--gelen"))
+            incoming = pathOf(args.next());
+        else if (args.take("--her-yer"))
+            wide = true;
+        else
+            break;
+    }
+    if (incoming.empty())
+        incoming = o.data / "gelen";
+    const std::string command = args.next();
+    o.name = computer();
+    o.version = "arac";
+    o.folder = [incoming](Cargo c) {
+        std::error_code e;
+        fs::create_directories(incoming, e);
+        return c == Cargo::Files ? incoming : fs::path();
+    };
+
+    if (command == "liste" || command == "unut") {
+        Store store(o.data / "baglanti.gizli");
+        const auto peers = store.peers();
+        if (command == "unut") {
+            const size_t n = size_t(std::atoi(args.next().c_str()));
+            if (n < 1 || n > peers.size())
+                return usage();
+            return store.remove(peers[n - 1].key) ? 0 : 1;
+        }
+        for (size_t i = 0; i < peers.size(); ++i)
+            say("%zu  %s  %s", i + 1, peers[i].name.c_str(), peers[i].address.c_str());
+        if (peers.empty())
+            say("Eşleşilmiş bilgisayar yok.");
+        return 0;
+    }
+
+    State s;
+    if (command == "dinle") {
+        o.listen = true;
+        Station station(o, eventsFor(s));
+        if (!station.listening()) {
+            say("%u numaralı kapı açılamadı: başka bir program (Karşılayıcı?) kullanıyor.", unsigned(kPort));
+            return 1;
+        }
+        say("Dinliyorum. Gelenler: %s\nÇıkmak için Ctrl+C.", utf8(incoming).c_str());
+        if (station.store().peers().empty())
+            station.openPairing();
+        for (;;) {
+            const std::string line = ask("");
+            if (!std::cin)
+                std::this_thread::sleep_for(1h);
+            if (line == "kod")
+                station.openPairing();
+        }
+    }
+    if (command != "ara" && command != "esles" && command != "gonder" && command != "bekle")
+        return usage();
+
+    Station station(o, eventsFor(s));
+    if (!station.store().saved()) {
+        say("Kimliğimi diske yazamadım: %s", utf8(o.data).c_str());
+        return 1;
+    }
+    const auto paired = [&] {
+        s.wait(20s, [&] { return s.paired.has_value(); });
+        const std::lock_guard<std::mutex> hold(s.lock);
+        return s.paired == Failure::None;
+    };
+    if (command == "esles") {
+        std::string host = args.next();
+        uint16_t port = kPort;
+        if (const size_t at = host.rfind(':'); at != std::string::npos && host.find(':') == at) {
+            port = uint16_t(std::atoi(host.c_str() + at + 1));
+            host = host.substr(0, at);
+        }
+        const auto to = Address::parse(host, port);
+        const std::string code = args.next();
+        if (!to || code.empty())
+            return usage();
+        station.pair(*to, code, true);
+        return paired() ? 0 : 1;
+    }
+    if (command == "ara") {
+        for (const Adapter& a : adapters())
+            say("Ağ kartı: %s%s", a.name.c_str(), a.cable() ? " (kablo)" : "");
+        say(wide ? "Bütün ağlarda arıyorum..." : "Kabloda arıyorum...");
+        if (!wide)
+            station.search(true);
+        for (int i = 0; i < 15; ++i) {
+            if (wide)
+                station.searchWide();
+            if (s.wait(2s, [&] { return !s.found.empty(); }))
+                break;
+        }
+        std::vector<Found> found;
+        {
+            const std::lock_guard<std::mutex> hold(s.lock);
+            found = s.found;
+        }
+        station.search(false);
+        if (found.empty()) {
+            say("Kimse cevap vermedi. Öbür bilgisayarda Karşılayıcı açık mı, kod gösteriyor mu?");
+            return 1;
+        }
+        for (size_t i = 0; i < found.size(); ++i)
+            say("%zu  %s  %s", i + 1, found[i].name.c_str(), found[i].at.text().c_str());
+        size_t pick = 1;
+        if (found.size() > 1)
+            pick = size_t(std::atoi(ask("Hangisi? ").c_str()));
+        if (pick < 1 || pick > found.size())
+            return 1;
+        const std::string code = ask("Öbür ekrandaki kod: ");
+        station.pair(found[pick - 1].at, code, wide);
+        return paired() ? 0 : 1;
+    }
+
+    const auto peers = station.store().peers();
+    if (peers.empty()) {
+        say("Önce eşleşin: gardi-link ara");
+        return 1;
+    }
+    if (command == "bekle") {
+        say("Bekliyorum. Gelenler: %s\nÇıkmak için Ctrl+C.", utf8(incoming).c_str());
+        for (;;)
+            std::this_thread::sleep_for(1h);
+    }
+    std::vector<fs::path> items;
+    while (args.at < args.all.size())
+        items.push_back(pathOf(args.next()));
+    const auto id = items.empty() ? std::nullopt : station.send(peers.back().key, items);
+    if (!id) {
+        say("Gönderilecek bir şey bulamadım.");
+        return 1;
+    }
+    say("%s bekleniyor...", peers.back().name.c_str());
+    std::unique_lock<std::mutex> hold(s.lock);
+    s.wake.wait(hold, [&] { return !s.finished.empty(); });
+    return s.finished[0].second.how == Outcome::Ok ? 0 : 1;
+}
+
+} // namespace
+
+#ifdef _WIN32
+int main()
+{
+    SetConsoleOutputCP(CP_UTF8);
+    Args args;
+    int n = 0;
+    if (wchar_t** v = CommandLineToArgvW(GetCommandLineW(), &n)) {
+        for (int i = 1; i < n; ++i)
+            args.all.push_back(utf8(fs::path(v[i])));
+        LocalFree(v);
+    }
+    return run(args);
+}
+#else
+int main(int argc, char** argv) { return run({std::vector<std::string>(argv + 1, argv + argc)}); }
+#endif
