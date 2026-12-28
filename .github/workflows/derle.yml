@@ -89,7 +89,7 @@ jobs:
             [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr w, int id);
             [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr w);'
           function Bekle($ne, $is) { for ($i = 0; $i -lt 100; $i++) { $x = & $is; if ($x) { return $x }; Start-Sleep -Milliseconds 200 }; throw "Olmadı: $ne" }
-          function Pencere { $w = [W.U]::FindWindowW('GardiKarsilayici', $null); if ($w -ne [IntPtr]::Zero) { $w } }
+          function Pencere { $w = [W.U]::FindWindowW('GardiKarsilayici', [NullString]::Value); if ($w -ne [IntPtr]::Zero) { $w } }
           $yer = "$env:LOCALAPPDATA\Programs\GardiKarsilayici\Karsilayici.exe"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           function Kurallar { @(Get-NetFirewallRule -DisplayName 'Gardi Karşılayıcı' -ErrorAction Ignore) }
 
