@@ -334,7 +334,10 @@ int run(Args args)
     std::vector<fs::path> items;
     while (args.at < args.all.size())
         items.push_back(pathOf(args.next()));
-    const auto id = items.empty() ? std::nullopt : station.send(peers.back().key, items);
+    std::vector<std::string> skipped;
+    const auto id = items.empty() ? std::nullopt : station.send(peers.back().key, items, Cargo::Files, &skipped);
+    for (const std::string& name : skipped)
+        say("Gitmeyecek (okunamıyor ya da bir bağ): %s", name.c_str());
     if (!id) {
         say("Gönderilecek bir şey bulamadım.");
         return 1;

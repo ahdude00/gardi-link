@@ -651,11 +651,13 @@ bool Station::allow(const Key& peer, uint32_t what)
 
 // ---------------------------------------------------------------- dosya ve haber
 
-std::optional<TransferId> Station::send(const Key& peer, const std::vector<fs::path>& items, Cargo cargo)
+std::optional<TransferId> Station::send(const Key& peer, const std::vector<fs::path>& items, Cargo cargo, std::vector<std::string>* skipped)
 {
     if (!m_store.find(peer))
         return std::nullopt;
     const auto o = std::make_shared<Outgoing>(items, cargo);
+    if (skipped)
+        *skipped = o->unreadable();
     if (o->entries().empty())
         return std::nullopt;
     const std::lock_guard<std::mutex> hold(m_lock);

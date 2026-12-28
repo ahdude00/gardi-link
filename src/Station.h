@@ -64,7 +64,8 @@ public:
     bool allow(const Key& peer, uint32_t what); // Peer::allowed'ı değiştirir
 
     // Klasörleri tarar, uzun sürebilir. Bağlı değilse bağlanınca gider; program kapanınca unutulur. Verilecek bir şey yoksa boş.
-    std::optional<TransferId> send(const Key& peer, const std::vector<fs::path>& items, Cargo cargo = Cargo::Files);
+    // skipped: okunamadığı ya da bağ olduğu için gitmeyecekler
+    std::optional<TransferId> send(const Key& peer, const std::vector<fs::path>& items, Cargo cargo = Cargo::Files, std::vector<std::string>* skipped = nullptr);
     void cancel(const TransferId& id);
     bool note(const Key& peer, const std::string& title, const Bytes& body = {}); // bağlıysa
 

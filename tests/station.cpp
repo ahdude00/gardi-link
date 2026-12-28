@@ -299,7 +299,11 @@ static void files()
     put(b.dir / "gelen/rapor.pdf", 10, 9);
     const std::string mine = content(b.dir / "gelen/rapor.pdf");
 
-    CHECK(a.station->send(kb, {from / "Tatil", from / "rapor.pdf"}));
+    std::vector<std::string> skipped;
+    CHECK(a.station->send(kb, {from / "Tatil", from / "rapor.pdf"}, Cargo::Files, &skipped));
+#ifndef _WIN32
+    CHECK(skipped == std::vector<std::string>{"Tatil/bag"});
+#endif
     CHECK(until([&] { return a.done() == 1 && b.done() == 1; }));
 #ifndef _WIN32
     fs::remove(from / "Tatil/bag"); // izlenmedi, gitmedi
