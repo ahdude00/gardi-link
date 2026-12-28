@@ -79,6 +79,49 @@ jobs:
           $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $r = New-Object Drawing.Bitmap $s.Width, $s.Height
           [Drawing.Graphics]::FromImage($r).CopyFromScreen(0, 0, 0, 0, $r.Size); $r.Save("$d\ekran.png")
           Stop-Process $k
+      - name: Karşılayıcı'yı kurma ve kaldırma
+        timeout-minutes: 3
+        run: |
+          # Düğmelere gerçekten basılır; sunucuda yönetici sorusu çıkmaz
+          Add-Type -Namespace W -Name U -MemberDefinition '
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+            [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);
+            [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr w, int id);
+            [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr w);'
+          function Bekle($ne, $is) { for ($i = 0; $i -lt 100; $i++) { $x = & $is; if ($x) { return $x }; Start-Sleep -Milliseconds 200 }; throw "Olmadı: $ne" }
+          function Pencere { $w = [W.U]::FindWindowW('GardiKarsilayici', $null); if ($w -ne [IntPtr]::Zero) { $w } }
+          $yer = "$env:LOCALAPPDATA\Programs\GardiKarsilayici\Karsilayici.exe"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          function Kurallar { @(Get-NetFirewallRule -DisplayName 'Gardi Karşılayıcı' -ErrorAction Ignore) }
+
+          Start-Process build\Release\Karsilayici.exe
+          $w = Bekle 'ilk pencere' { Pencere }
+          if (Get-NetTCPConnection -State Listen -LocalPort 47610 -ErrorAction Ignore) { throw "Sormadan dinliyor" }
+          [void][W.U]::PostMessageW($w, 0x111, [IntPtr]100, [IntPtr]::Zero) # Başla
+          [void](Bekle 'yerindeki kopya dinliyor' { $b = Get-NetTCPConnection -State Listen -LocalPort 47610 -ErrorAction Ignore | Select-Object -First 1; $b -and (Get-Process -Id $b.OwningProcess).Path -eq $yer })
+          $k = Kurallar
+          if ($k.Count -ne 2) { throw "Kural sayısı: $($k.Count)" }
+          foreach ($r in $k) {
+            $p = $r | Get-NetFirewallPortFilter; $a = $r | Get-NetFirewallAddressFilter; $u = $r | Get-NetFirewallApplicationFilter
+            "$($r.Direction) $($r.Action) $($r.Profile) $($p.Protocol) $($p.LocalPort) $($a.RemoteAddress) $($u.Program)"
+            if ("$($r.Direction) $($r.Action) $($p.LocalPort) $($a.RemoteAddress)" -ne 'Inbound Allow 47610 LocalSubnet' -or $u.Program -ne $yer) { throw "Kural beklenenden farklı" }
+          }
+          if ((Get-ItemProperty $run).GardiKarsilayici -ne "`"$yer`" --sessiz") { throw "Windows ile başlamıyor" }
+
+          # İkinci kez açılınca yeni bir kopya çalışmaz
+          Start-Process $yer -Wait
+          if (@(Get-Process Karsilayici).Count -ne 1) { throw "İki kopya çalışıyor" }
+
+          $w = Bekle 'pencere' { Pencere }
+          [void][W.U]::PostMessageW($w, 0x111, [IntPtr]102, [IntPtr]::Zero) # Kaldır
+          foreach ($dugme in 6, 2) { # Evet, sonra bilgi kutusundaki Tamam
+            $kutu = Bekle "kutu $dugme" { $x = [W.U]::GetLastActivePopup($w); if ($x -ne $w -and $x -ne [IntPtr]::Zero -and [W.U]::GetDlgItem($x, $dugme) -ne [IntPtr]::Zero) { $x } }
+            [void][W.U]::PostMessageW($kutu, 0x111, [IntPtr]$dugme, [IntPtr]::Zero); Start-Sleep 1
+          }
+          [void](Bekle 'kapandı' { -not (Get-Process Karsilayici -ErrorAction Ignore) })
+          if ((Kurallar).Count) { throw "Güvenlik duvarı kuralı kaldı" }
+          if ((Get-ItemProperty $run).PSObject.Properties['GardiKarsilayici']) { throw "Başlangıç kaydı kaldı" }
+          if (Test-Path "$env:LOCALAPPDATA\myGuard\GardiKarsilayici") { throw "Kimlik kaldı" }
+          "kurma ve kaldırma: tamam"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
