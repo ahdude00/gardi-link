@@ -35,7 +35,7 @@ public:
         std::function<void(const std::string&)> code;                    // dinleyende: gösterilecek kod; boş: eşleşme kapandı
         std::function<void(const std::optional<Peer>&, Failure)> paired; // eşleşme bitti ya da olmadı
         std::function<void(const Linked&)> linked;
-        std::function<void(const Key&, Failure)> unlinked;
+        std::function<void(const Key&, Failure)> unlinked;               // None: forget() ile biz bıraktık
         std::function<void(const Progress&)> progress;
         std::function<void(const Progress&, const Outcome&)> finished;
         std::function<void(const Key&, const std::string&, const Bytes&)> note;
@@ -104,6 +104,7 @@ private:
     std::map<Key, std::deque<std::shared_ptr<Outgoing>>> m_outbox;
     std::vector<Worker> m_workers;
     std::vector<Key> m_otherVersion; // sürümü anlaşamayanlar: bir kez söylenir
+    std::map<Key, std::chrono::steady_clock::time_point> m_later; // o zamana kadar aranmaz
     std::vector<Key> m_refused; // bizi tanımadığını söyleyenler: yeniden eşleşene kadar aranmaz
     bool m_search = false, m_wide = false;
 

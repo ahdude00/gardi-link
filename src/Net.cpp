@@ -197,6 +197,14 @@ std::optional<Address> Address::parse(const std::string& ip, uint16_t port)
 
 // ---------------------------------------------------------------- ağ kartları
 
+bool Adapter::cable() const
+{
+    if (!wired || !real || gateway)
+        return false;
+    const bool alone = std::all_of(v4.begin(), v4.end(), [](const auto& a) { return a.first >> 16 == 0xa9fe; });
+    return alone || !managed;
+}
+
 std::vector<Adapter> adapters()
 {
     std::vector<Adapter> out;
@@ -205,7 +213,7 @@ std::vector<Adapter> adapters()
     ULONG size = 32 * 1024;
     std::vector<uint8_t> buf;
     ULONG code = ERROR_BUFFER_OVERFLOW;
-    constexpr ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
+    constexpr ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_INCLUDE_GATEWAYS;
     for (int i = 0; i < 4 && code == ERROR_BUFFER_OVERFLOW; ++i) {
         buf.resize(size);
         code = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()), &size);
@@ -219,6 +227,12 @@ std::vector<Adapter> adapters()
         n.index = a->IfIndex ? a->IfIndex : a->Ipv6IfIndex;
         n.wired = a->IfType == IF_TYPE_ETHERNET_CSMACD;
         n.gateway = a->FirstGatewayAddress != nullptr;
+        n.managed = a->Dhcpv4Server.iSockaddrLength > 0;
+        for (auto* d = a->FirstDnsServerAddress; d; d = d->Next) // Windows her karta hayalî IPv6 DNS adresleri yazar, onlar sayılmaz
+            n.managed |= d->Address.lpSockaddr->sa_family == AF_INET;
+        MIB_IF_ROW2 row{};
+        row.InterfaceLuid = a->Luid;
+        n.real = GetIfEntry2(&row) == NO_ERROR && row.InterfaceAndOperStatusFlags.HardwareInterface;
         const int len = WideCharToMultiByte(CP_UTF8, 0, a->FriendlyName, -1, nullptr, 0, nullptr, nullptr);
         if (len > 1) {
             n.name.resize(size_t(len));
@@ -246,7 +260,7 @@ std::vector<Adapter> adapters()
             Adapter n;
             n.index = index;
             n.name = a->ifa_name;
-            n.wired = true;
+            n.wired = n.real = true;
             out.push_back(n);
             it = out.end() - 1;
         }

@@ -16,6 +16,7 @@ constexpr int kRounds = 5;  // bu kadar koddan sonra eşleşme kapanır
 constexpr size_t kMaxWorkers = 16;
 constexpr auto kAskEvery = milliseconds(1000), kListenFor = milliseconds(500);
 constexpr auto kDirectEvery = std::chrono::seconds(10);
+constexpr auto kElsewhere = std::chrono::seconds(30);
 
 template <typename F, typename... A>
 void tell(const F& f, A&&... a)
@@ -336,7 +337,8 @@ void Station::dialLoop()
             search = m_search;
             wide = std::exchange(m_wide, false);
             wanted.erase(std::remove_if(wanted.begin(), wanted.end(), [&](const Peer& p) {
-                return std::find(m_refused.begin(), m_refused.end(), p.key) != m_refused.end()
+                const auto later = m_later.find(p.key);
+                return std::find(m_refused.begin(), m_refused.end(), p.key) != m_refused.end() || (later != m_later.end() && Clock::now() < later->second)
                     || std::any_of(m_links.begin(), m_links.end(), [&](const auto& l) { return !l->dead && l->key == p.key; });
             }), wanted.end());
         }
@@ -555,7 +557,7 @@ void Station::onMessage(Link& link, Msg type, Reader& r)
 
 void Station::onClosed(Link& link, std::optional<Bye> bye)
 {
-    bool wasUp, unfinished;
+    bool wasUp, unfinished, elsewhere;
     {
         const std::lock_guard<std::mutex> hold(m_lock);
         link.dead = true;
@@ -563,6 +565,11 @@ void Station::onClosed(Link& link, std::optional<Bye> bye)
         unfinished = link.pairing && !link.settled;
         if (bye == Bye::NotPaired && link.caller)
             m_refused.push_back(link.key);
+        // Karşısı "yenin geldi" diyor ama bizim yenimiz yok: aynı kimliği kullanan başka bir program var. Hemen geri
+        // bağlansak ikisi sırayla birbirini düşürürdü.
+        elsewhere = bye == Bye::Replaced && link.caller && std::none_of(m_links.begin(), m_links.end(), [&](const auto& l) { return !l->dead && l->key == link.key; });
+        if (elsewhere)
+            m_later[link.key] = Clock::now() + kElsewhere;
         if (link.sending)
             link.sending->disconnected();
         m_wake.notify_all();
@@ -572,8 +579,11 @@ void Station::onClosed(Link& link, std::optional<Bye> bye)
         if (link.caller)
             m_store.remove(link.key); // karşısı kaydetmedi
         tell(m_events.paired, std::nullopt, link.notSaved ? Failure::NotSaved : Failure::Unreachable);
-    } else if (bye != Bye::Replaced && (wasUp || bye == Bye::NotPaired)) {
-        tell(m_events.unlinked, link.key, bye == Bye::NotPaired ? Failure::NotPaired : bye ? Failure::Left : Failure::Unreachable);
+    } else if (m_stop) {
+        return; // biz kapanıyoruz
+    } else if (elsewhere || (bye != Bye::Replaced && (wasUp || bye == Bye::NotPaired))) {
+        tell(m_events.unlinked, link.key, elsewhere ? Failure::Elsewhere : bye == Bye::NotPaired ? Failure::NotPaired : bye ? Failure::Left
+                                          : m_store.find(link.key) ? Failure::Unreachable : Failure::None);
     }
 }
 

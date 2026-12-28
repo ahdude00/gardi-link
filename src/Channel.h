@@ -22,6 +22,7 @@ enum class Failure {
     NotPaired,     // karşı taraf bizi tanımıyor
     Busy,
     Left,          // karşı taraf kapandı
+    Elsewhere,     // aynı kimlikle başka bir program bağlandı
     NotSaved,      // eşleşme diske yazılamadı
 };
 const char* text(Failure f); // kullanıcıya söylenecek hâli

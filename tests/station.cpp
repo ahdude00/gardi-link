@@ -427,6 +427,28 @@ static void strangers()
     CHECK(b.station->links().size() == 1);
 }
 
+// Aynı kimlikle iki program açık kalırsa sırayla birbirini düşürüp durmamalı; kapanan kendi kapanışını kopma diye duyurmamalı
+static void twins()
+{
+    Pc b("dinleyen8", true), a("arayan8", false);
+    CHECK(join(a, b, b.address()));
+    std::this_thread::sleep_for(300ms);
+    a.station.reset();
+    CHECK(a.get([&] { return a.unlinked.empty(); }));
+    a.open("arayan8", false, {});
+    CHECK(until([&] { return a.station->links().size() == 1; }));
+    a.get([&] { a.links = 0; });
+    b.get([&] { b.links = 0; });
+    Pc c("arayan8b", false);
+    c.station.reset();
+    fs::copy_file(a.dir / "veri/baglanti.gizli", c.dir / "veri/baglanti.gizli", fs::copy_options::overwrite_existing);
+    c.open("arayan8b", false, {});
+    CHECK(until([&] { return c.station->links().size() == 1; }));
+    CHECK(until([&] { return a.get([&] { return a.unlinked == std::vector<Failure>{Failure::Elsewhere}; }); }));
+    std::this_thread::sleep_for(4s);
+    CHECK(b.get([&] { return b.links; }) == 1 && c.station->links().size() == 1 && a.station->links().empty());
+}
+
 // Eşleşmiş ama kötü niyetli bir gönderen hedefin dışına yazamaz
 static void hostile()
 {
@@ -523,7 +545,7 @@ int main(int argc, char** argv)
 {
     root = fs::temp_directory_path() / ("gardi-link-" + hex(randomArray<6>()));
     fs::create_directories(root);
-    const std::pair<const char*, void (*)()> all[] = {{"pairing", pairing}, {"manyWrong", manyWrong}, {"files", files}, {"broken", broken}, {"strangers", strangers}, {"hostile", hostile}, {"cable", cable}};
+    const std::pair<const char*, void (*)()> all[] = {{"pairing", pairing}, {"manyWrong", manyWrong}, {"files", files}, {"broken", broken}, {"strangers", strangers}, {"hostile", hostile}, {"twins", twins}, {"cable", cable}};
     for (const auto& [name, run] : all) {
         if (argc > 1 && std::string(argv[1]) != name)
             continue;

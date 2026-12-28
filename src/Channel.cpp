@@ -110,6 +110,7 @@ const char* text(Failure f)
     case Failure::NotPaired: return "Öbür bilgisayar bizi tanımıyor, yeniden eşleşin";
     case Failure::Busy: return "Öbür bilgisayar meşgul, birazdan yeniden dene";
     case Failure::Left: return "Öbür bilgisayardaki program kapandı";
+    case Failure::Elsewhere: return "Bu bilgisayarda başka bir Gardi bağlandı";
     case Failure::NotSaved: return "Eşleşmeyi diske kaydedemedim";
     }
     return "";

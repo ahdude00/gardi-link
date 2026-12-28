@@ -31,6 +31,29 @@ static void addresses()
         CHECK(!Address::parse(bad, 1));
 }
 
+static void cables()
+{
+    Adapter a;
+    a.wired = a.real = true;
+    CHECK(a.cable()); // adresini daha almamış
+    a.v4 = {{0xa9feb07a, 16}};
+    CHECK(a.cable());
+    a.managed = true;
+    CHECK(a.cable()); // eski ağından DNS kalmış ama adresi kendinden
+    a.v4 = {{0x0a010203, 16}};
+    CHECK(!a.cable()); // şirket ağı, dışarı çıkışı olmasa da
+    a.managed = false;
+    CHECK(a.cable()); // elle verilmiş adres
+    a.gateway = true;
+    CHECK(!a.cable());
+    a.gateway = false;
+    a.real = false;
+    CHECK(!a.cable()); // VPN
+    a.real = true;
+    a.wired = false;
+    CHECK(!a.cable());
+}
+
 static void paths()
 {
     for (const char* good : {"a", "a.txt", "Tatil/IMG 1.jpg", "çiğ köfte 🎉.pdf", ".gizli", "a..b", "console", "COM10", "kom/com.txt"})
@@ -127,6 +150,7 @@ int main()
     fs::create_directories(dir);
     bytes();
     addresses();
+    cables();
     paths();
     finding();
     storing(dir);

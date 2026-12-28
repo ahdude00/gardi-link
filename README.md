@@ -9,7 +9,7 @@ Qt'siz, saf C++17. Gardi bunu submodule olarak alır; ayrıca kurulması gereken
 
 - **Yön:** Ana bilgisayar yalnızca arar, öbürü dinler. Windows'ta dinlemek yönetici izni istediği için ana bilgisayarda hiçbir
   izin gerekmez.
-- **Bulma:** Yalnızca kabloda (başka ağa çıkmayan Ethernet kartında) sorar. Eşleşme ekranı kapalı olan bilgisayar, onu
+- **Bulma:** Yalnızca doğrudan kabloda sorar; ağa bağlı kartlara, VPN'e ve kablosuza karışmaz. Eşleşme ekranı kapalı olan bilgisayar, onu
   tanımayan kimseye cevap vermez.
 - **Eşleşme:** Kod tek kullanımlıktır, beş dakika geçerlidir, üç yanlışta değişir. Ağı dinleyen kodu sonradan deneyerek
   bulamaz.

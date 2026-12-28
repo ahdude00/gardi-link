@@ -283,7 +283,7 @@ int run(Args args)
     }
     if (command == "ara") {
         for (const Adapter& a : adapters())
-            say("Ağ kartı: %s%s", a.name.c_str(), a.cable() ? " (kablo)" : "");
+            say("Ağ kartı: %s (%s)", a.name.c_str(), a.cable() ? "kablo, burada arıyorum" : !a.real ? "sanal" : a.wired ? "ağ" : "kablosuz");
         say(wide ? "Bütün ağlarda arıyorum..." : "Kabloda arıyorum...");
         if (!wide)
             station.search(true);
@@ -292,6 +292,12 @@ int run(Args args)
                 station.searchWide();
             if (s.wait(2s, [&] { return !s.found.empty(); }))
                 break;
+            if (const auto links = station.links(); i >= 1 && !links.empty()) {
+                for (const Linked& l : links)
+                    say("Zaten eşleşik ve bağlı: %s. Doğrudan gönderebilirsin: gardi-link gonder <dosya>", l.name.c_str());
+                say("Başka bir bilgisayar eklemek için oradaki Karşılayıcı kod gösteriyor olmalı.");
+                return 0;
+            }
         }
         std::vector<Found> found;
         {

@@ -26,11 +26,15 @@ struct Adapter { // açık bir ağ kartı
     uint32_t index = 0;
     std::string name;
     bool wired = false;   // Ethernet
-    bool gateway = false; // başka ağlara çıkıyor; çıkmıyorsa büyük olasılıkla doğrudan kablo
+    bool real = false;    // gerçek bir kart; VPN ve sanal makine kartları değil
+    bool gateway = false; // başka ağlara çıkıyor
+    bool managed = false; // adresini ya da DNS'ini bir ağdan almış
     bool v6 = false;
     std::vector<std::pair<uint32_t, int>> v4; // adres ve önek uzunluğu
 
-    bool cable() const { return wired && !gateway; }
+    // Doğrudan kablo: ucunda bir ağ yok. Adresi kendi kendine verilmişse (169.254) kesin; elle verilmişse arkasında ağ izi
+    // olmamalı. Emin olunmayan kart kablo sayılmaz: şirket ağına istenmeden soru gitmesin.
+    bool cable() const;
 };
 std::vector<Adapter> adapters();
 
