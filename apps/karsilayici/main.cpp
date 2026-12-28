@@ -421,7 +421,7 @@ void update()
         small_ = L"Kapım (47610) başka bir programda. Onu kapatıp beni yeniden aç.";
     } else if (!code.empty()) {
         big = wide(code.substr(0, 3) + " " + code.substr(3));
-        small_ = L"Ana bilgisayarda bu kodu yaz; oradaki Gardi buraya da uğrayabilecek. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
+        small_ = L"Ana bilgisayarda bu kodu yaz. Eşleşince oradaki Gardi bu bilgisayarda da çalışabilecek. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
         button = L"Vazgeç";
     } else {
         folder = true;

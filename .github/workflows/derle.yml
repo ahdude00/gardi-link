@@ -79,7 +79,7 @@ jobs:
           $yer = "$d\k\misafir\surum-0123456789abcdef"
           Bekle 'paket yerinde' { Test-Path "$yer\Gardi.exe" }
           & $arac --veri "$d\a" gonder "$d\Tatil\iç klasör"; if ($LASTEXITCODE) { throw "Gönderilemedi" }
-          Bekle 'misafir duydu ve kapandı' { (Test-Path "$yer\duyduklari.txt") -and (Get-Content "$yer\duyduklari.txt" -Encoding UTF8 | Select-Object -Last 1) -eq 'kapandi' }
+          Bekle 'misafir duydu ve kapandı' { $s = @(Get-Content "$yer\duyduklari.txt" -Encoding UTF8 -ErrorAction Ignore); ($s -match '"paket"') -and $s[-1] -eq 'kapandi' }
           $duydu = Get-Content "$yer\duyduklari.txt" -Encoding UTF8; $duydu
           $p = $duydu | Where-Object { $_ -match '"paket"' } | Select-Object -Last 1 | ConvertFrom-Json
           if ($p.sonuc -ne 0 -or $p.ad -ne 'iç klasör' -or -not (Test-Path -LiteralPath $p.yer)) { throw "Misafire yanlış söylendi: $p" }
