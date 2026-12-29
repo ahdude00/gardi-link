@@ -327,7 +327,11 @@ void folders()
 
 int main(int argc, char** argv)
 {
+#ifdef _WIN32
+    root = fs::current_path() / ("gardi-sync-" + hex(randomArray<6>())); // geçici klasör AppData'nın içinde: orası eşitlenmez
+#else
     root = fs::temp_directory_path() / ("gardi-sync-" + hex(randomArray<6>()));
+#endif
     fs::create_directories(root);
     const std::pair<const char*, void (*)()> tests[] = {{"folders", folders}, {"basics", basics}, {"many", many}, {"broken", broken}, {"alone", alone}};
     for (const auto& [name, run] : tests) {
