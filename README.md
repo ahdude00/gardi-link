@@ -16,6 +16,8 @@ Qt'siz, saf C++17. Gardi bunu submodule olarak alır; ayrıca kurulması gereken
 - **Dosya:** Klasörler ve çok sayıda dosya; kopunca kaldığı yerden sürer, her dosyanın özeti denetlenir, var olanın üstüne
   hiçbir zaman yazılmaz.
 - **İki yöne:** Öbür bilgisayardan da gönderilir: misafirin üstüne, Karşılayıcı'nın penceresine bırakarak ya da **Gönder > Gardi** ile.
+- **Klasör eşitleme:** Seçilen klasör iki bilgisayarda aynı kalır; iki yönlü ya da tek yönlü. Üstüne yazılan ve silinen otuz gün
+  `.gardi-eski`'de durur, iki yanda da değişmiş dosyanın ikisi de kalır, beklenmedik çok silme sorulur.
 - **Misafir Gardi:** Ana bilgisayardaki Gardi kendi programını yollar, Karşılayıcı onu açar ve ikisinin haberlerini taşır.
   Paket yalnızca eşleşilen bilgisayardan alınır; bağlantı kopunca misafir kapanır.
 - **Fare ve klavye:** Ana bilgisayarın ekranının, öbür bilgisayardan yana olan kenarına (dört yandan biri) dayanınca imleç oraya geçer (`GardiKumanda.exe`, yalnızca
@@ -26,7 +28,7 @@ Qt'siz, saf C++17. Gardi bunu submodule olarak alır; ayrıca kurulması gereken
 
 ## Daha olmayanlar
 
-Klasör eşitleme, monitör girişi değiştirme, yönetici pencereleri, uzak ekran.
+Monitör girişi değiştirme, yönetici pencereleri, uzak ekran.
 
 Gönderen program kapanırsa yarım kalan gönderme unutulur; yeniden gönderilince baştan başlar.
 

@@ -84,6 +84,15 @@ Ana bilgisayarda tuşları dinleyen program ayrıdır (`apps/kumanda`): ağa ç�
 `pano` satırıyla dinleyeninkini ister; dinleyen istenmeden göndermez. İki yan da ancak beklediği sırada ve o arada kendisinde yeni
 bir şey kopyalanmadıysa panosuna koyar. Biçimler `src/Clip.h`'de; resmin başlığı verisine sığmıyorsa hiçbiri konmaz.
 
+## 9. Klasör eşitleme
+
+`Sync` mesajları: eşitlemenin numarası, soru türü, soru sayısı, son parça mı, içerik. Arayan yönetir; dinleyen yalnızca kendi
+seçtiği klasörde sorulanı söyler (`List`, `Hashes`) ve isteneni yapar (`Give`, `Apply`). Dosyalar `Sync` türünde olağan taşımayla
+gider, klasörün içindeki gizli `.gardi-gelen`'de birikir ve ancak hedefte **beklenen hâl duruyorsa** yerine konur; bu arada değişmiş
+dosyaya dokunulmaz. Karar kuralları `src/Tree.h`'de, sınaması `tests/tree.cpp`'de.
+
+Dinleyen klasörünü değiştirince numarası da değişir: arayan eski hâle bakıp silme yapmaz, iki klasörü birleştirir.
+
 ## Neye karşı korur, neye karşı korumaz
 
 | | |

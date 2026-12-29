@@ -5,11 +5,13 @@
 //   gardi-link gonder <dosya ya da klasör>...  eşleşilen bilgisayara gönderir, bitince çıkar
 //   gardi-link paket <surum-... klasörü> Misafir Gardi'yi gönderir (Gardi bunu kendisi yapar)
 //   gardi-link el <satır>...            öbüründe fareyi ve klavyeyi kullanır (Reach.h); "bekle <ms>" de olur
+//   gardi-link esitle <klasör> [ad]    klasörü öbür bilgisayardakiyle eşitler, durulunca çıkar; bir dahakinde kaldığı yerden
 //   gardi-link bekle                      bağlı kalır, gelen dosyaları alır, olanları yazar
 //   gardi-link dinle                      Karşılayıcı'nın yaptığını konsolda yapar
 //   gardi-link liste | unut <numara>
 // Seçenekler (en başta): --veri <klasör>   --gelen <klasör>   --her-yer (kablo dışındaki ağlarda da ara)
 #include "Station.h"
+#include "Sync.h"
 
 #include <cstdio>
 #include <iostream>
@@ -257,10 +259,32 @@ int run(Args args)
                 station.openPairing();
         }
     }
-    if (command != "ara" && command != "esles" && command != "gonder" && command != "paket" && command != "el" && command != "bekle")
+    if (command != "ara" && command != "esles" && command != "gonder" && command != "paket" && command != "el" && command != "esitle" && command != "bekle")
         return usage();
 
-    Station station(o, eventsFor(s));
+    std::atomic<Station*> wired{nullptr};
+    const auto ready = [&] {
+        while (!wired)
+            std::this_thread::sleep_for(2ms);
+        return wired.load();
+    };
+    std::unique_ptr<SyncMaster> sync;
+    Station::Events events = eventsFor(s);
+    if (command == "esitle") {
+        sync = std::make_unique<SyncMaster>(o.data, computer(),
+                                            SyncWire{[&](const Key& k, const Bytes& b) { return ready()->sync(k, b); },
+                                                     [&](const Key& k, const fs::path& r, const std::vector<std::string>& p, const std::string& top) { return ready()->sendInside(k, r, p, top); },
+                                                     [&](const TransferId& id) { ready()->cancel(id); }},
+                                            nullptr);
+        o.folder = [&](Cargo c) { return c == Cargo::Sync ? sync->folder() : fs::path(); };
+        events.linked = [&](const Linked& l) { sync->linked(l.key, l.name); };
+        events.unlinked = [&](const Key& k, Failure) { sync->unlinked(k); };
+        events.sync = [&](const Key& k, const Bytes& b) { sync->heard(k, b); };
+        events.finished = [&](const Progress& p, const Outcome& x) { sync->finished(p, x); };
+        events.progress = nullptr;
+    }
+    Station station(o, std::move(events));
+    wired = &station;
     if (!station.store().saved()) {
         say("Kimliğimi diske yazamadım: %s", utf8(o.data).c_str());
         return 1;
@@ -341,6 +365,36 @@ int run(Args args)
         }
         std::this_thread::sleep_for(300ms); // cevap
         return 0;
+    }
+    if (command == "esitle") {
+        std::error_code e;
+        const fs::path folder = fs::absolute(pathOf(args.next()), e);
+        std::string name = args.next();
+        if (name.empty())
+            name = utf8(folder.filename());
+        PairId id{};
+        for (const SyncPair& p : sync->pairs())
+            if (p.folder == folder)
+                id = p.id;
+        if (id == PairId{}) {
+            if (const std::string why = folderProblem(folder, {}); !why.empty()) {
+                say("%s", why.c_str());
+                sync->stop();
+                return 1;
+            }
+            id = sync->add(peers.back().key, name, folder, Flow::Both);
+        }
+        SyncState state;
+        int calm = 0;
+        for (int i = 0; i < 1200 && calm < 10; ++i) { // en çok iki dakika
+            std::this_thread::sleep_for(100ms);
+            state = sync->state(id);
+            calm = state.phase == SyncState::Done || state.phase == SyncState::Held || state.phase == SyncState::Failed ? calm + 1 : 0;
+        }
+        sync->stop();
+        const char* words[] = {"bekliyor", "bakıyor", "taşıyor", "tamam", "çok silme var, onay bekliyor", "olmadı"};
+        say("Eşitleme %s: %d dosya, orada %s%s%s", words[state.phase], state.files, state.there.c_str(), state.trouble.empty() ? "" : ": ", state.trouble.c_str());
+        return state.phase == SyncState::Done ? 0 : 1;
     }
     if (command == "bekle") {
         say("Bekliyorum. Gelenler: %s\nÇıkmak için Ctrl+C.", utf8(incoming).c_str());

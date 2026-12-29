@@ -95,6 +95,16 @@ jobs:
           Bekle 'Gönder menüsünden gelen' { (Test-Path -LiteralPath "$d\a gelen\Şehir gezisi (2)\alt\ğ.txt") -and (Test-Path "$d\a gelen\iki (2).bin") }
           if ((Get-FileHash "$d\a gelen\iki (2).bin").Hash -ne (Get-FileHash "$d\orada\iki.bin").Hash) { throw "İçerik tutmuyor" }
           Stop-Process $bagli; Remove-Item "$yer\gotur.txt"; "öbür yöne: tamam"
+          # Klasör eşitleme, gerçek Karşılayıcı'yla: birleşir, değişen ve silinen iki yöne geçer
+          $e1 = New-Item -ItemType Directory -Force "$d\Proje ğ\alt"; Set-Content -LiteralPath "$d\Proje ğ\alt\bir ş.txt" 'bir'; [IO.File]::WriteAllBytes("$d\Proje ğ\iki.bin", $b[0..99999])
+          & $arac --veri "$d\a" esitle "$d\Proje ğ"; if ($LASTEXITCODE) { throw "Eşitlenmedi" }
+          $orada = "$d\k\esitlenen klasorler\Proje ğ"
+          if ((Get-Content -LiteralPath "$orada\alt\bir ş.txt") -ne 'bir' -or (Get-FileHash -LiteralPath "$orada\iki.bin").Hash -ne (Get-FileHash -LiteralPath "$d\Proje ğ\iki.bin").Hash) { throw "Eşitlenen içerik tutmuyor" }
+          Set-Content -LiteralPath "$orada\alt\bir ş.txt" 'orada değişti'; Remove-Item -LiteralPath "$d\Proje ğ\iki.bin"; Set-Content -LiteralPath "$orada\yeni.txt" 'yeni'
+          & $arac --veri "$d\a" esitle "$d\Proje ğ"; if ($LASTEXITCODE) { throw "İkinci kez eşitlenmedi" }
+          if ((Get-Content -LiteralPath "$d\Proje ğ\alt\bir ş.txt") -ne 'orada değişti' -or (Test-Path -LiteralPath "$orada\iki.bin") -or -not (Test-Path -LiteralPath "$d\Proje ğ\yeni.txt")) { throw "Değişiklikler geçmedi" }
+          if (-not (Get-ChildItem -LiteralPath "$orada\.gardi-eski" -Recurse -Force -Filter iki.bin)) { throw "Silinenin eski hâli saklanmadı" }
+          "eşitleme: tamam"
           # Adı pakete benzemeyen bir şey çalıştırılmaz
           $z = New-Item -ItemType Directory -Force "$d\zararli"; Copy-Item build\Release\sahte-misafir.exe "$z\Gardi.exe"
           & $arac --veri "$d\a" paket "$z"; Start-Sleep 1

@@ -1,5 +1,6 @@
 // Karşılayıcı: öbür bilgisayarda bir kez açılan küçük program. Kabloyu bekler, kodla eşleşir, gönderilen dosyaları alır;
-// penceresine, "Gönder > Gardi"ye ya da Misafir Gardi'nin üstüne bırakılanı ana bilgisayara yollar.
+// penceresine, "Gönder > Gardi"ye ya da Misafir Gardi'nin üstüne bırakılanı ana bilgisayara yollar. Ana bilgisayarın eşitlediği
+// klasörlerin buradaki yerini tutar (SyncHost).
 //
 // İlk açılışta kendini kullanıcının klasörüne kopyalar, yönetici onayıyla güvenlik duvarına yalnızca bu program, bu kapı ve
 // yalnızca aynı ağdaki bilgisayarlar için bir izin ekler, Windows ile başlar. "Kaldır" hepsini geri alır.
@@ -16,6 +17,7 @@
 #include "Child.h"
 #include "Clip.h"
 #include "Hands.h"
+#include "Sync.h"
 
 #include <windows.h>
 #include <commctrl.h>
@@ -38,7 +40,7 @@ constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 constexpr wchar_t kOwnKey[] = L"Software\\myGuard\\GardiKarsilayici";
 constexpr UINT kUpdate = WM_APP + 1, kTray = WM_APP + 2, kShow = WM_APP + 3, kTask = WM_APP + 4;
 constexpr ULONG_PTR kSend = 0x47524449; // WM_COPYDATA: UTF-16 yollar, her birinin sonunda sıfır
-enum Id { Main = 100, Folder, Remove, Open, Quit };
+enum Id { Main = 100, Folder, Remove, Open, Quit, Incoming_, Synced = 1000 }; // Synced: her klasör için iki satır, aç ve değiştir
 
 std::wstring wide(const std::string& s) { return pathOf(s).wstring(); }
 
@@ -260,6 +262,8 @@ struct App {
     Child guest;
     Hands hands;
     std::unique_ptr<Clip> clip;
+    std::unique_ptr<SyncHost> sync;
+    std::atomic<Station*> wired{nullptr}; // station kurulup bitince; eşitleme bunu bekler
     Key guestOf{};          // misafirin konuştuğu bilgisayar
     bool guestHere = false; // o bilgisayar bağlı
     ULONGLONG guestSince = 0;
@@ -368,6 +372,9 @@ void sent(const Progress& p, const Outcome& o) // Station'ın iş parçacığın
 
 void closeStation()
 {
+    if (app.sync)
+        app.sync->stop();
+    app.wired = nullptr;
     if (app.clip)
         app.clip->stop();
     app.sends.clear(); // tarama biter
@@ -457,6 +464,58 @@ void takePackage(const fs::path& from)
         openGuest();
 }
 
+// ---------------------------------------------------------------- klasör eşitleme
+
+void startSync()
+{
+    const auto station = [] {
+        while (!app.wired)
+            Sleep(2);
+        return app.wired.load();
+    };
+    SyncWire wire{[=](const Key& k, const Bytes& b) { return station()->sync(k, b); },
+                  [=](const Key& k, const fs::path& root, const std::vector<std::string>& paths, const std::string& top) { return station()->sendInside(k, root, paths, top); },
+                  [=](const TransferId& id) { station()->cancel(id); }};
+    app.sync = std::make_unique<SyncHost>(app.data, computer(), std::move(wire),
+                                          [](const std::string& name) {
+                                              const bool plain = safePath(name) && name.find('/') == std::string::npos;
+                                              return (app.trial ? app.data / "esitlenen klasorler" : known(FOLDERID_Documents) / "Gardi") / pathOf(plain ? name : "Klasör");
+                                          },
+                                          [] { refresh(); });
+}
+
+void chooseFolder(const SyncHost::Shared& s)
+{
+    IFileOpenDialog* d = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d))))
+        return;
+    d->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    d->SetTitle((L"\"" + wide(s.name) + L"\" burada hangi klasörle eşitlensin?").c_str());
+    IShellItem* item = nullptr;
+    if (d->Show(app.window) == S_OK && SUCCEEDED(d->GetResult(&item))) {
+        PWSTR path = nullptr;
+        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+            const std::string why = app.sync->setFolder(s.id, path);
+            CoTaskMemFree(path);
+            if (!why.empty())
+                MessageBoxW(app.window, (wide(why) + L".").c_str(), kTitle, MB_OK | MB_ICONINFORMATION);
+        }
+        item->Release();
+    }
+    d->Release();
+}
+
+void addSynced(HMENU menu) // her eşitlenen klasör için bir alt menü
+{
+    const auto all = app.sync ? app.sync->shared() : std::vector<SyncHost::Shared>();
+    for (size_t i = 0; i < all.size() && i < 50; ++i) {
+        const HMENU sub = CreatePopupMenu();
+        AppendMenuW(sub, MF_STRING, Synced + UINT(i) * 2, L"Aç");
+        AppendMenuW(sub, MF_STRING, Synced + UINT(i) * 2 + 1, L"Buradaki yerini değiştir…");
+        AppendMenuW(menu, MF_POPUP, UINT_PTR(sub), (L"Eşitlenen: " + wide(all[i].name)).c_str());
+    }
+}
+
 void startStation()
 {
     Station::Options o;
@@ -472,6 +531,8 @@ void startStation()
             fs::create_directories(app.data / "paket", e);
             return app.data / "paket";
         }
+        if (c == Cargo::Sync)
+            return app.sync->folder();
         fs::create_directories(app.incoming, e);
         return app.incoming;
     };
@@ -502,6 +563,7 @@ void startStation()
     };
     e.unlinked = [](const Key& key, Failure) {
         app.hands.drop(key);
+        app.sync->unlinked(key);
         refresh();
         onUi([key] {
             if (app.guestOf != key)
@@ -539,13 +601,18 @@ void startStation()
                 s->input(key, reply);
         });
     };
+    e.sync = [](const Key& key, const Bytes& b) { app.sync->heard(key, b); };
     e.progress = [](const Progress& p) {
+        if (p.cargo == Cargo::Sync)
+            return;
         if (p.cargo == Cargo::Package)
             return tellNews(L"Gardi buraya taşınıyor…");
         const int percent = p.bytes ? int(p.done * 100 / p.bytes) : 0;
         tellNews((p.incoming ? L"Geliyor: " : L"Gidiyor: ") + wide(p.name) + L"  %" + std::to_wstring(percent));
     };
     e.finished = [](const Progress& p, const Outcome& o) {
+        if (p.cargo == Cargo::Sync)
+            return app.sync->finished(p, o);
         if (p.cargo == Cargo::Package) {
             if (o.how == Outcome::Ok && o.places.size() == 1) {
                 tellNews(L"");
@@ -576,7 +643,9 @@ void startStation()
         }
     };
     app.clip = std::make_unique<Clip>();
+    startSync();
     app.station = std::make_unique<Station>(std::move(o), std::move(e));
+    app.wired = app.station.get();
     if (app.station->listening() && app.station->store().peers().empty())
         app.station->openPairing();
 }
@@ -671,6 +740,7 @@ void removeAll()
     RegDeleteTreeW(HKEY_CURRENT_USER, kOwnKey);
     std::error_code e;
     fs::remove(app.data / "baglanti.gizli", e);
+    fs::remove(app.data / "esitlenen", e); // eşitlenen klasörlerin kendisi kalır
     fs::remove_all(guests(), e);
     fs::remove_all(app.data / "paket", e);
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\myGuard\\Gardi Misafir"); // misafirin kendi ayarları
@@ -693,7 +763,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         app.big = child(L"STATIC", L"", WS_VISIBLE | SS_NOPREFIX, 0);
         app.small_ = child(L"STATIC", L"", WS_VISIBLE | SS_NOPREFIX, 0);
         app.main = child(L"BUTTON", L"", WS_TABSTOP, Main);
-        app.folder = child(L"BUTTON", L"Gelenleri aç", WS_TABSTOP, Folder);
+        app.folder = child(L"BUTTON", L"Klasörler", WS_TABSTOP, Folder);
         app.remove = child(L"BUTTON", L"Kaldır", WS_TABSTOP, Remove);
         app.tray.hWnd = w;
         app.tray.uID = 1;
@@ -776,6 +846,18 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             update();
             break;
         case Folder: {
+            if (const HMENU menu = CreatePopupMenu(); app.sync && !app.sync->shared().empty()) { // düğmenin altında: gelenler ve eşitlenenler
+                AppendMenuW(menu, MF_STRING, Incoming_, L"Gelen dosyalar");
+                addSynced(menu);
+                RECT r;
+                GetWindowRect(app.folder, &r);
+                TrackPopupMenu(menu, 0, r.left, r.bottom, 0, w, nullptr);
+                DestroyMenu(menu);
+                break;
+            }
+            [[fallthrough]];
+        }
+        case Incoming_: {
             std::error_code e;
             fs::create_directories(app.incoming, e);
             ShellExecuteW(w, L"open", app.incoming.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -784,6 +866,15 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         case Remove: removeAll(); break;
         case Open: show(); break;
         case Quit: DestroyWindow(w); break;
+        default:
+            if (const auto all = app.sync ? app.sync->shared() : std::vector<SyncHost::Shared>(); LOWORD(wp) >= Synced && size_t(LOWORD(wp) - Synced) / 2 < all.size()) {
+                const SyncHost::Shared& s = all[size_t(LOWORD(wp) - Synced) / 2];
+                if ((LOWORD(wp) - Synced) % 2)
+                    chooseFolder(s);
+                else
+                    ShellExecuteW(w, L"open", s.folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
+            break;
         }
         return 0;
     case kUpdate: update(); return 0;
@@ -804,6 +895,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         } else if (LOWORD(lp) == WM_RBUTTONUP) {
             const HMENU menu = CreatePopupMenu();
             AppendMenuW(menu, MF_STRING, Open, L"Aç");
+            addSynced(menu);
             AppendMenuW(menu, MF_STRING, Quit, L"Kapat");
             POINT p;
             GetCursorPos(&p);
