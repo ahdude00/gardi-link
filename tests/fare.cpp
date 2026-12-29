@@ -24,7 +24,7 @@ std::atomic<int> clicks{0}, wheel{0}, down{0};
 
 LRESULT CALLBACK watch(HWND w, UINT m, WPARAM wp, LPARAM lp)
 {
-    if (m == WM_LBUTTONDOWN)
+    if (m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK)
         ++clicks, ++down;
     if (m == WM_LBUTTONUP)
         --down;
@@ -244,6 +244,7 @@ void local(const fs::path& helm)
     hand(MOUSEEVENTF_LEFTDOWN);
     lean(1, 300); // sürüklerken
     hand(MOUSEEVENTF_LEFTUP);
+    SendMessageW(edit, EM_SETSEL, 1000, 1000); // sürükleme yazıyı seçti: sonraki harf üstüne yazmasın
     lean(1, 3); // köşede
     CHECK(count(Act::Enter) == 0);
     print("gecmemeli");
