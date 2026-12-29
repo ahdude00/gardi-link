@@ -130,7 +130,7 @@ jobs:
             $w = Bekle 'ilk pencere' { Pencere }
             if (Get-NetTCPConnection -State Listen -LocalPort 47610 -ErrorAction Ignore) { throw "Sormadan dinliyor" }
             [void][W.U]::PostMessageW($w, 0x111, [IntPtr]100, [IntPtr]::Zero) # Başla
-            [void](Bekle 'yerindeki kopya dinliyor' { $b = Get-NetTCPConnection -State Listen -LocalPort 47610 -ErrorAction Ignore | Select-Object -First 1; $b -and (Get-Process -Id $b.OwningProcess).Path -eq $yer })
+            [void](Bekle 'yerindeki kopya dinliyor' { $b = Get-NetTCPConnection -State Listen -LocalPort 47610 -ErrorAction Ignore | Select-Object -First 1; $b -and (Get-Process -Id $b.OwningProcess -ErrorAction Ignore).Path -eq $yer })
             $k = Kurallar
             if ($k.Count -ne 2) { throw "Kural sayısı: $($k.Count)" }
             foreach ($r in $k) {
@@ -166,7 +166,7 @@ jobs:
           $kimlik = "$env:LOCALAPPDATA\myGuard\GardiKarsilayici\baglanti.gizli"; $once = (Get-FileHash $kimlik).Hash
           Start-Process build\Release\Karsilayici.exe
           $yeni = (Get-FileHash build\Release\Karsilayici.exe).Hash
-          [void](Bekle 'yenisi dinliyor' { $b = Get-NetTCPConnection -State Listen -LocalPort 47610 -ErrorAction Ignore | Select-Object -First 1; $b -and (Get-Process -Id $b.OwningProcess).Path -eq $yer -and (Get-FileHash $yer).Hash -eq $yeni })
+          [void](Bekle 'yenisi dinliyor' { $b = Get-NetTCPConnection -State Listen -LocalPort 47610 -ErrorAction Ignore | Select-Object -First 1; $b -and (Get-Process -Id $b.OwningProcess -ErrorAction Ignore).Path -eq $yer -and (Get-FileHash $yer).Hash -eq $yeni })
           if (@(Get-Process Karsilayici).Count -ne 1) { throw "İki kopya çalışıyor" }
           if ((Kurallar).Count -ne 2) { throw "Yenileme kuralı bozdu" }
           if ((Get-FileHash $kimlik).Hash -ne $once) { throw "Yenileme eşleşmeyi unuttu" }
@@ -187,7 +187,7 @@ jobs:
           $m = New-Item -ItemType Directory -Force "$d\surum-0123456789abcdef"; Copy-Item build\Release\sahte-misafir.exe "$m\Gardi.exe"; Copy-Item build\Release\Karsilayici.exe $m
           $t = Get-Date
           & $arac --veri "$d\a" paket "$m"; if ($LASTEXITCODE) { throw "Paket gönderilemedi" }
-          [void](Bekle 'paketteki yenisi dinliyor' { $b = Get-NetTCPConnection -State Listen -LocalPort 47610 -ErrorAction Ignore | Select-Object -First 1; $b -and (Get-Process -Id $b.OwningProcess).Path -eq $yer -and (Get-FileHash $yer).Hash -eq $yeni })
+          [void](Bekle 'paketteki yenisi dinliyor' { $b = Get-NetTCPConnection -State Listen -LocalPort 47610 -ErrorAction Ignore | Select-Object -First 1; $b -and (Get-Process -Id $b.OwningProcess -ErrorAction Ignore).Path -eq $yer -and (Get-FileHash $yer).Hash -eq $yeni })
           "güncelleme $([math]::Round(((Get-Date) - $t).TotalSeconds, 1)) sn sürdü"
           Stop-Process $bagli
           if ((Kurallar).Count -ne 2) { throw "Güncelleme kuralı bozdu" }
