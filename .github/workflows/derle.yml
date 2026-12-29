@@ -112,10 +112,12 @@ jobs:
           "eşitleme: tamam"
           # Uzak ekran: gerçek ekran, gerçek video; öbür uçta görülen ile buradaki aynı olmalı
           $oyna = Start-Process build\Release\test_screen.exe 'capture' -PassThru -WindowStyle Hidden
-          & $arac --veri "$d\a" ekran 6 "$d\uzak.bmp"; if ($LASTEXITCODE) { throw "Ekran görünmedi" }
+          $bak = Start-Process $arac '--veri', "`"$d\a`"", 'ekran', '9', "`"$d\uzak.bmp`"" -PassThru -NoNewWindow; $null = $bak.Handle; Start-Sleep 7 # resim bağlıyken alınır
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $r = New-Object Drawing.Bitmap $s.Width, $s.Height
-          [Drawing.Graphics]::FromImage($r).CopyFromScreen(0, 0, 0, 0, $r.Size); $u = [Drawing.Bitmap]::new("$d\uzak.bmp")
+          [Drawing.Graphics]::FromImage($r).CopyFromScreen(0, 0, 0, 0, $r.Size)
+          if (-not $bak.WaitForExit(30000) -or $bak.ExitCode) { throw "Ekran görünmedi" }
+          $u = [Drawing.Bitmap]::new("$d\uzak.bmp")
           $r.Save("$d\burada.png"); $u.Save("$d\uzak.png")
           if ($u.Width -ne $r.Width -or $u.Height -ne $r.Height) { throw "Boyu tutmuyor: $($u.Width)x$($u.Height)" }
           $fark = 0; $n = 0
