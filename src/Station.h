@@ -39,6 +39,7 @@ public:
         std::function<void(const Progress&)> progress;
         std::function<void(const Progress&, const Outcome&)> finished;
         std::function<void(const Key&, const std::string&, const Bytes&)> note;
+        std::function<void(const Key&, const Bytes&)> sync; // klasör eşitleme (Sync.h)
         std::function<void(const Key&, Bytes)> clip; // panonun bütünü (Clip.h); yalnızca bağlı olandan
         std::function<void(const Key&, const std::string&)> input; // fare ve klavye satırı; çok sık gelir
     };
@@ -69,7 +70,9 @@ public:
     // Klasörleri tarar, uzun sürebilir. Bağlı değilse bağlanınca gider; program kapanınca unutulur. Verilecek bir şey yoksa boş.
     // skipped: okunamadığı ya da bağ olduğu için gitmeyecekler
     std::optional<TransferId> send(const Key& peer, const std::vector<fs::path>& items, Cargo cargo = Cargo::Files, std::vector<std::string>* skipped = nullptr);
+    std::optional<TransferId> sendInside(const Key& peer, const fs::path& root, const std::vector<std::string>& paths, const std::string& top); // Cargo::Sync
     void cancel(const TransferId& id);
+    bool sync(const Key& peer, const Bytes& message); // sırasını bekler: okuyan iş parçacığından çağrılamaz
     bool note(const Key& peer, const std::string& title, const Bytes& body = {}); // bağlıysa
     bool input(const Key& peer, const std::string& line);
     bool clip(const Key& peer, const Bytes& all, const std::atomic<bool>& cancel); // gidene kadar bekler

@@ -14,7 +14,7 @@ namespace gardi {
 namespace fs = std::filesystem;
 
 using TransferId = std::array<uint8_t, 16>;
-enum class Cargo : uint8_t { Files = 0, Package = 1 }; // Package: Misafir Gardi'nin programı
+enum class Cargo : uint8_t { Files = 0, Package = 1, Sync = 2 }; // Package: Misafir Gardi'nin programı, Sync: klasör eşitleme
 
 struct Entry {
     std::string path; // en üstteki adla başlar, '/' ile: "Tatil/IMG_1.jpg"
@@ -54,6 +54,9 @@ class Outgoing {
 public:
     // Verilenleri tarar; bağlar (junction, sembolik bağ) izlenmez. Uzun sürebilir.
     Outgoing(const Key& to, const std::vector<fs::path>& items, Cargo cargo);
+
+    // Eşitleme: root'un içinden yalnızca bu dosyalar, hepsi top adlı bir klasörün altında. Okunamayan listeye girmez.
+    Outgoing(const Key& to, const fs::path& root, const std::vector<std::string>& paths, const std::string& top);
 
     const Progress& progress() const { return m_progress; }
     const std::vector<Entry>& entries() const { return m_entries; }

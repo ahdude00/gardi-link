@@ -24,6 +24,7 @@ enum class Msg : uint8_t {
     Note = 5,     // Gardi'nin haberleri: başlık ve içerik (çekirdek anlamına bakmaz)
     Input = 6,    // fare ve klavye, bir satır (Reach.h)
     Clip = 7,     // pano, parça parça: bütünün boyu, bu parçanın yeri, içerik
+    Sync = 8,     // klasör eşitlemenin soruları ve cevapları (Sync.cpp)
 
     Offer = 16,   // dosya listesi, parça parça
     Want = 17,    // alan: şu dosyayı şu bayttan sonra gönder

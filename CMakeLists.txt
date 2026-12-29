@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(gardi-link VERSION 0.6.0 LANGUAGES C CXX)
+project(gardi-link VERSION 0.7.0 LANGUAGES C CXX)
 
 # Gardi'ye submodule olarak eklenince yalnızca kütüphane derlenir
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -35,6 +35,7 @@ set(kaynaklar
     src/Files.h src/Files.cpp
     src/Disk.h src/Disk.cpp
     src/Tree.h src/Tree.cpp
+    src/Sync.h src/Sync.cpp
     src/Store.h src/Store.cpp
     src/Finder.h src/Finder.cpp
     src/Station.h src/Station.cpp
@@ -127,7 +128,7 @@ if(GARDI_LINK_TEST)
             target_link_options(test_fare PRIVATE -municode)
         endif()
     endif()
-    foreach(ad crypto parts tree station)
+    foreach(ad crypto parts tree sync station)
         add_executable(test_${ad} tests/${ad}.cpp tests/Test.h)
         target_include_directories(test_${ad} PRIVATE third_party/monocypher)
         gardi_program(test_${ad})

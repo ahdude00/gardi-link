@@ -160,6 +160,43 @@ Outgoing::Outgoing(const Key& to, const std::vector<fs::path>& items, Cargo carg
     describe(m_progress, m_entries);
 }
 
+Outgoing::Outgoing(const Key& to, const fs::path& root, const std::vector<std::string>& paths, const std::string& top)
+{
+    m_progress.peer = to;
+    m_progress.id = randomArray<16>();
+    m_progress.cargo = Cargo::Sync;
+    std::set<std::string> dirs;
+    const auto add = [&](const std::string& path, bool dir) {
+        const fs::path at = path.empty() ? root : root / pathOf(path);
+        const fs::path real = longPath(at);
+        std::error_code e;
+        const fs::file_type type = fs::symlink_status(real, e).type();
+        Entry entry;
+        entry.path = path.empty() ? top : top + '/' + path;
+        entry.dir = dir;
+        if (!dir)
+            entry.size = fs::file_size(real, e);
+        entry.changed = millis(fs::last_write_time(real, e));
+        if (e || type != (dir ? fs::file_type::directory : fs::file_type::regular) || !safePath(entry.path)) {
+            m_unreadable.push_back(path);
+            return false;
+        }
+        m_entries.push_back(entry);
+        m_sources.push_back(at);
+        return true;
+    };
+    add({}, true);
+    for (const std::string& path : paths) {
+        bool ok = true;
+        for (size_t slash = path.find('/'); ok && slash != std::string::npos; slash = path.find('/', slash + 1))
+            if (const std::string up = path.substr(0, slash); !dirs.count(up) && (ok = add(up, true)))
+                dirs.insert(up);
+        if (ok)
+            add(path, false);
+    }
+    describe(m_progress, m_entries);
+}
+
 void Outgoing::scan(const fs::path& at, const std::string& name, int depth)
 {
     std::error_code e;

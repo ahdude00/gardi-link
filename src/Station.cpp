@@ -77,7 +77,7 @@ Station::Station(Options options, Events events)
     , m_store(m_options.data / "baglanti.gizli")
     , m_package(m_options.package)
 {
-    for (const Cargo c : {Cargo::Files, Cargo::Package})
+    for (const Cargo c : {Cargo::Files, Cargo::Package}) // eşitlemeninkiyi Sync temizler
         if (const fs::path folder = m_options.folder ? m_options.folder(c) : fs::path(); !folder.empty())
             Incoming::sweep(folder);
     if (m_options.listen) {
@@ -550,6 +550,9 @@ void Station::onMessage(Link& link, Msg type, Reader& r)
             tell(m_events.note, link.key, title, r.rest());
         break;
     }
+    case Msg::Sync:
+        tell(m_events.sync, link.key, r.rest());
+        break;
     case Msg::Clip: {
         const size_t size = r.u32(), at = r.u32();
         if (at == 0) {
@@ -743,6 +746,29 @@ bool Station::note(const Key& peer, const std::string& title, const Bytes& body)
         link = linkOf(peer);
     }
     return link && link->channel->send(Msg::Note, Writer().text(title).raw(body).out);
+}
+
+std::optional<TransferId> Station::sendInside(const Key& peer, const fs::path& root, const std::vector<std::string>& paths, const std::string& top)
+{
+    if (!m_store.find(peer))
+        return std::nullopt;
+    const auto o = std::make_shared<Outgoing>(peer, root, paths, top);
+    if (o->entries().empty())
+        return std::nullopt;
+    const std::lock_guard<std::mutex> hold(m_lock);
+    m_outbox[peer].push_back(o);
+    m_wake.notify_all();
+    return o->progress().id;
+}
+
+bool Station::sync(const Key& peer, const Bytes& message)
+{
+    std::shared_ptr<Link> link;
+    {
+        const std::lock_guard<std::mutex> hold(m_lock);
+        link = linkOf(peer);
+    }
+    return link && link->channel->sendBulk(Msg::Sync, message);
 }
 
 bool Station::clip(const Key& peer, const Bytes& all, const std::atomic<bool>& cancel)
