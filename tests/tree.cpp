@@ -216,7 +216,7 @@ void cases(const fs::path& dir)
         mine.unknown = {"k"};
         const Plan plan = planSync(base, mine, theirs, Flow::Both);
         CHECK(plan.theirs.size() == 1 && plan.theirs[0].path == "kk" && plan.mine.empty() && plan.settled.size() == 2);
-        CHECK(!scanTree(dir / "olmayan klasör").ok);
+        CHECK(!scanTree(dir / pathOf("olmayan klasör")).ok);
         // Yalnızca harf boyu farklı iki ayrı dosya: dokunulmaz, söylenir
         Scan x, y;
         x.ok = y.ok = true;

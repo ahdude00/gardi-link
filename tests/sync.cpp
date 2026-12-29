@@ -150,7 +150,7 @@ void basics()
     Two t("temel");
     const fs::path mine = t.ana.dir / "Projeler";
     write(mine / "a.txt", "a");
-    write(mine / "alt/ğ ü 🎉.txt", "türkçe");
+    write(mine / pathOf("alt/ğ ü 🎉.txt"), "türkçe");
     write(t.lap.dir / "Belgeler/Projeler/zaten.txt", "orada vardı");
     const PairId id = t.ana.master->add(t.la, "Projeler", mine, Flow::Both);
     SyncState s = t.calm(id);
@@ -165,14 +165,14 @@ void basics()
     for (size_t i = 0; i < big.size(); i += 97)
         big[i] = char(i);
     write(theirs / "buyuk.bin", big);
-    fs::create_directories(theirs / "boş klasör/içi de boş");
+    fs::create_directories(theirs / pathOf("boş klasör/içi de boş"));
     fs::remove(theirs / "a.txt");
     write(mine / "zaten.txt", "burada değişti");
     std::this_thread::sleep_for(20ms);
     write(theirs / "zaten.txt", "orada da değişti!");
     s = t.calm(id);
     CHECK(all(mine) == all(theirs) && read(mine / "buyuk.bin") == big && !fs::exists(mine / "a.txt"));
-    CHECK(read(mine / "zaten.txt") == "orada da değişti!" && read(theirs / "zaten (çakışma, ANA).txt") == "burada değişti");
+    CHECK(read(mine / "zaten.txt") == "orada da değişti!" && read(theirs / pathOf("zaten (çakışma, ANA).txt")) == "burada değişti");
     bool kept = false;
     for (fs::recursive_directory_iterator it(mine / ".gardi-eski"), end; it != end; ++it)
         kept = kept || (it->path().filename() == "a.txt" && read(it->path()) == "a");
@@ -213,7 +213,7 @@ void basics()
 void many()
 {
     Two t("cok");
-    const fs::path mine = t.ana.dir / "Fotoğraflar", theirs = t.lap.dir / "Belgeler/Fotoğraflar";
+    const fs::path mine = t.ana.dir / pathOf("Fotoğraflar"), theirs = t.lap.dir / pathOf("Belgeler/Fotoğraflar");
     for (int i = 0; i < 1500; ++i)
         write((i % 2 ? mine : theirs) / ("k" + std::to_string(i % 37)) / ("dosya " + std::to_string(i) + ".jpg"), std::string(size_t(i * 7 % 5000), char('a' + i % 26)));
     const PairId id = t.ana.master->add(t.la, "Fotoğraflar", mine, Flow::Both);
@@ -252,7 +252,7 @@ void many()
 void broken()
 {
     Two t("kopuk");
-    const fs::path mine = t.ana.dir / "Büyük", theirs = t.lap.dir / "Belgeler/Büyük";
+    const fs::path mine = t.ana.dir / pathOf("Büyük"), theirs = t.lap.dir / pathOf("Belgeler/Büyük");
     std::mt19937 rng(7);
     for (int i = 0; i < 900; ++i) {
         std::string text(20000 + rng() % 200000, 0);
