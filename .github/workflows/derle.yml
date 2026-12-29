@@ -46,7 +46,12 @@ jobs:
           cmake --build build --config Release --parallel
           exit $LASTEXITCODE
       - name: Sınamalar
-        run: ctest --test-dir build -C Release -V --parallel 3
+        run: |
+          if (-not (Test-Path "$env:SystemRoot\System32\mfplat.dll")) { Install-WindowsFeature Server-Media-Foundation | Out-Null } # sunucuda video parçaları ayrı gelir
+          "mfplat: $(Test-Path "$env:SystemRoot\System32\mfplat.dll")"
+          $env:GARDI_VIDEO_SART = 1
+          ctest --test-dir build -C Release -V --parallel 3
+          exit $LASTEXITCODE
       - name: Programların kendisi
         timeout-minutes: 4
         run: |
@@ -105,6 +110,18 @@ jobs:
           if ((Get-Content -LiteralPath "$d\Proje ğ\alt\bir ş.txt") -ne 'orada değişti' -or (Test-Path -LiteralPath "$orada\iki.bin") -or -not (Test-Path -LiteralPath "$d\Proje ğ\yeni.txt")) { throw "Değişiklikler geçmedi" }
           if (-not (Get-ChildItem -LiteralPath "$orada\.gardi-eski" -Recurse -Force -Filter iki.bin)) { throw "Silinenin eski hâli saklanmadı" }
           "eşitleme: tamam"
+          # Uzak ekran: gerçek ekran, gerçek video; öbür uçta görülen ile buradaki aynı olmalı
+          $oyna = Start-Process build\Release\test_screen.exe 'capture' -PassThru -WindowStyle Hidden
+          & $arac --veri "$d\a" ekran 6 "$d\uzak.bmp"; if ($LASTEXITCODE) { throw "Ekran görünmedi" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $r = New-Object Drawing.Bitmap $s.Width, $s.Height
+          [Drawing.Graphics]::FromImage($r).CopyFromScreen(0, 0, 0, 0, $r.Size); $u = [Drawing.Bitmap]::new("$d\uzak.bmp")
+          if ($u.Width -ne $r.Width -or $u.Height -ne $r.Height) { throw "Boyu tutmuyor: $($u.Width)x$($u.Height)" }
+          $fark = 0; $n = 0
+          for ($x = 4; $x -lt $r.Width; $x += 23) { for ($y = 4; $y -lt $r.Height - 60; $y += 19) { $p = $r.GetPixel($x, $y); $q = $u.GetPixel($x, $y); $fark += [math]::Abs($p.R - $q.R) + [math]::Abs($p.G - $q.G) + [math]::Abs($p.B - $q.B); $n += 3 } }
+          "ekran farkı: {0:N2}" -f ($fark / $n); $u.Dispose()
+          if ($fark / $n -gt 6) { throw "Görüntü tutmuyor" }
+          "uzak ekran: tamam"
           # Adı pakete benzemeyen bir şey çalıştırılmaz
           $z = New-Item -ItemType Directory -Force "$d\zararli"; Copy-Item build\Release\sahte-misafir.exe "$z\Gardi.exe"
           & $arac --veri "$d\a" paket "$z"; Start-Sleep 1

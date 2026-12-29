@@ -6,14 +6,17 @@
 //   gardi-link paket <surum-... klasörü> Misafir Gardi'yi gönderir (Gardi bunu kendisi yapar)
 //   gardi-link el <satır>...            öbüründe fareyi ve klavyeyi kullanır (Reach.h); "bekle <ms>" de olur
 //   gardi-link esitle <klasör> [ad]    klasörü öbür bilgisayardakiyle eşitler, durulunca çıkar; bir dahakinde kaldığı yerden
+//   gardi-link ekran <saniye> [resim.bmp]  öbürünün ekranına bakar, hızını yazar, son gördüğünü saklar (yalnızca Windows)
 //   gardi-link bekle                      bağlı kalır, gelen dosyaları alır, olanları yazar
 //   gardi-link dinle                      Karşılayıcı'nın yaptığını konsolda yapar
 //   gardi-link liste | unut <numara>
 // Seçenekler (en başta): --veri <klasör>   --gelen <klasör>   --her-yer (kablo dışındaki ağlarda da ara)
+#include "Screen.h"
 #include "Station.h"
 #include "Sync.h"
 
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 
 #ifdef _WIN32
@@ -122,6 +125,60 @@ struct State {
         return wake.wait_for(hold, limit, f);
     }
 };
+
+int look(Args& args, Station& station, std::atomic<ScreenViewer*>& shown, const std::function<bool()>& linked)
+{
+#ifdef _WIN32
+    const int seconds = std::max(1, std::atoi(args.next().c_str()));
+    const std::string file = args.next();
+    if (!linked())
+        return 1;
+    std::mutex lock;
+    std::shared_ptr<const Picture> last;
+    int frames = 0, delays = 0, moves = 0;
+    ScreenState state = ScreenState::Failed;
+    ScreenViewer::Events e;
+    e.picture = [&](std::shared_ptr<const Picture> p, int delay) {
+        const std::lock_guard<std::mutex> hold(lock);
+        last = std::move(p);
+        ++frames;
+        delays += delay;
+    };
+    e.state = [&](ScreenState s, Size) {
+        const std::lock_guard<std::mutex> hold(lock);
+        state = s;
+    };
+    e.pointer = [&](const Pointer&) {
+        const std::lock_guard<std::mutex> hold(lock);
+        ++moves;
+    };
+    auto viewer = std::make_unique<ScreenViewer>(station.links()[0].key, [&](const Key& k, const Bytes& b) { return station.screen(k, b); }, windowsDecoder, e);
+    shown = viewer.get();
+    viewer->show({kMaxSide, kMaxSide});
+    std::this_thread::sleep_for(std::chrono::seconds(seconds));
+    shown = nullptr;
+    std::this_thread::sleep_for(100ms);
+    viewer.reset();
+    const std::lock_guard<std::mutex> hold(lock);
+    say("Ekran: durum %d, %dx%d, %d kare, ortalama gecikme %d ms, imleç %d kez", int(state), last ? last->w : 0, last ? last->h : 0, frames, frames ? delays / frames : 0, moves);
+    if (!last)
+        return 1;
+    if (!file.empty()) {
+        BITMAPFILEHEADER f{};
+        BITMAPINFOHEADER i{sizeof i, last->w, -last->h, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+        f.bfType = 0x4D42;
+        f.bfOffBits = sizeof f + sizeof i;
+        f.bfSize = DWORD(f.bfOffBits + last->px.size());
+        std::ofstream out(pathOf(file), std::ios::binary);
+        out.write(reinterpret_cast<const char*>(&f), sizeof f).write(reinterpret_cast<const char*>(&i), sizeof i).write(reinterpret_cast<const char*>(last->px.data()), std::streamsize(last->px.size()));
+    }
+    return state == ScreenState::Showing ? 0 : 1;
+#else
+    (void)args, (void)station, (void)shown, (void)linked;
+    say("Bu yalnızca Windows'ta var.");
+    return 1;
+#endif
+}
 
 Station::Events eventsFor(State& s)
 {
@@ -259,7 +316,7 @@ int run(Args args)
                 station.openPairing();
         }
     }
-    if (command != "ara" && command != "esles" && command != "gonder" && command != "paket" && command != "el" && command != "esitle" && command != "bekle")
+    if (command != "ara" && command != "esles" && command != "gonder" && command != "paket" && command != "el" && command != "esitle" && command != "bekle" && command != "ekran")
         return usage();
 
     std::atomic<Station*> wired{nullptr};
@@ -269,6 +326,7 @@ int run(Args args)
         return wired.load();
     };
     std::unique_ptr<SyncMaster> sync;
+    std::atomic<ScreenViewer*> viewer{nullptr};
     Station::Events events = eventsFor(s);
     if (command == "esitle") {
         sync = std::make_unique<SyncMaster>(o.data, computer(),
@@ -283,6 +341,10 @@ int run(Args args)
         events.finished = [&](const Progress& p, const Outcome& x) { sync->finished(p, x); };
         events.progress = nullptr;
     }
+    events.screen = [&](const Key& k, const Bytes& b) {
+        if (ScreenViewer* v = viewer)
+            v->heard(k, b);
+    };
     Station station(o, std::move(events));
     wired = &station;
     if (!station.store().saved()) {
@@ -366,6 +428,8 @@ int run(Args args)
         std::this_thread::sleep_for(300ms); // cevap
         return 0;
     }
+    if (command == "ekran")
+        return look(args, station, viewer, [&] { return s.wait(20s, [&] { return !station.links().empty(); }); });
     if (command == "esitle") {
         std::error_code e;
         const fs::path folder = fs::absolute(pathOf(args.next()), e);

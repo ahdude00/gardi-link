@@ -97,6 +97,13 @@ dosyaya dokunulmaz. Karar kuralları `src/Tree.h`'de, sınaması `tests/tree.cpp
 
 Dinleyen klasörünü değiştirince numarası da değişir: arayan eski hâle bakıp silme yapmaz, iki klasörü birleştirir.
 
+## 10. Ekran
+
+`Screen` mesajları. Arayan açar (`Open`: oturum, penceredeki yer), dinleyen H.264 kareleri yollar; arayan çözdüğü her kareyi söyler
+(`Seen`) ve yolda en çok iki kare olur: yetişilemezse kare atlanır, gecikme birikmez. Hiçbir kare kaybolmadığı için baştan
+çözülebilen yalnızca ilkidir; çözücü takılırsa yenisi istenir (`Again`). İmleç ayrıca gider. Yalnızca dinleyen ekranını verir,
+bakıldığını kendi penceresinde ve bildirim alanında söyler. Ayrıntısı `src/Screen.h`'de.
+
 ## Neye karşı korur, neye karşı korumaz
 
 | | |
@@ -105,5 +112,5 @@ Dinleyen klasörünü değiştirince numarası da değişir: arayan eski hâle b
 | Eşleşirken araya giren | Kodu bilmiyorsa bir denemede bir kod tahmin edebilir. |
 | Sonradan araya giren | Kalıcı kimlikler sabitlendiği için iki tarafın yerine de geçemez. |
 | Aynı ağdaki yabancı | Eşleşme kapalıyken cevap alamaz. Kapının açık olduğunu bağlanmayı deneyerek anlayabilir. |
-| **Eşleşilmiş bilgisayar** | Dosya gönderebilir; hedef klasörün dışına yazamaz, var olanı ezemez. Gönderdiği dosyanın zararsız olduğunu kimse denetlemez. Dinleyende Misafir Gardi olarak program da çalıştırabilir, faresini, klavyesini ve panosunu kullanabilir. |
+| **Eşleşilmiş bilgisayar** | Dosya gönderebilir; hedef klasörün dışına yazamaz, var olanı ezemez. Gönderdiği dosyanın zararsız olduğunu kimse denetlemez. Dinleyende Misafir Gardi olarak program da çalıştırabilir, faresini, klavyesini ve panosunu kullanabilir, ekranını görebilir. |
 | **Bu bilgisayarda çalışan başka bir program** | Aynı kullanıcıyla çalışıyorsa kimliği okuyabilir; buna karşı koruma yok. |

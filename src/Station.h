@@ -40,6 +40,7 @@ public:
         std::function<void(const Progress&, const Outcome&)> finished;
         std::function<void(const Key&, const std::string&, const Bytes&)> note;
         std::function<void(const Key&, const Bytes&)> sync; // klasör eşitleme (Sync.h)
+        std::function<void(const Key&, const Bytes&)> screen; // ekran görüntüsü (Screen.h); çok sık gelir
         std::function<void(const Key&, Bytes)> clip; // panonun bütünü (Clip.h); yalnızca bağlı olandan
         std::function<void(const Key&, const std::string&)> input; // fare ve klavye satırı; çok sık gelir
     };
@@ -75,6 +76,7 @@ public:
     bool sync(const Key& peer, const Bytes& message); // sırasını bekler: okuyan iş parçacığından çağrılamaz
     bool note(const Key& peer, const std::string& title, const Bytes& body = {}); // bağlıysa
     bool input(const Key& peer, const std::string& line);
+    bool screen(const Key& peer, const Bytes& message); // beklemez, dosyaların önüne geçer
     bool clip(const Key& peer, const Bytes& all, const std::atomic<bool>& cancel); // gidene kadar bekler
 
 private:

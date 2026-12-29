@@ -6,7 +6,8 @@
 // yalnızca aynı ağdaki bilgisayarlar için bir izin ekler, Windows ile başlar. "Kaldır" hepsini geri alır.
 //
 // Eşleştiği bilgisayardaki Gardi, kendi programını da yollar; Karşılayıcı onu açar ve ikisinin arasında haber taşır
-// (Child). Fare ve klavye oradan buraya geçerse onları da burada o kullanır (Hands).
+// (Child). Fare ve klavye oradan buraya geçerse onları da burada o kullanır (Hands), oradan bu ekrana bakılırsa görüntüyü o
+// yollar (ScreenHost).
 //
 //   --sessiz              penceresiz başlar (Windows açılırken)
 //   --guncelle            Misafir Gardi'nin paketinden çıkan yeni sürüm: çalışanın yerine geçer
@@ -18,6 +19,7 @@
 #include "Clip.h"
 #include "Hands.h"
 #include "Monitor.h"
+#include "Screen.h"
 #include "Sync.h"
 
 #include <windows.h>
@@ -264,6 +266,8 @@ struct App {
     Hands hands;
     std::unique_ptr<Clip> clip;
     std::unique_ptr<SyncHost> sync;
+    std::unique_ptr<ScreenHost> screen;
+    std::optional<Key> watcher; // bu ekrana şu an bakan; lock altında
     std::atomic<Station*> wired{nullptr}; // station kurulup bitince; eşitleme bunu bekler
     std::optional<std::pair<Key, Act>> monitor; // o bilgisayarla aynı monitördeyiz, geri vereceğimiz giriş; lock altında
     Key guestOf{};          // misafirin konuştuğu bilgisayar
@@ -395,6 +399,8 @@ void closeStation()
 {
     if (app.sync)
         app.sync->stop();
+    if (app.screen)
+        app.screen->stop();
     app.wired = nullptr;
     if (app.clip)
         app.clip->stop();
@@ -505,6 +511,35 @@ void startSync()
                                           [] { refresh(); });
 }
 
+// ---------------------------------------------------------------- ekrana bakan
+
+std::wstring nameOf(const Key& k)
+{
+    const auto p = app.station ? app.station->store().find(k) : std::nullopt;
+    return p ? wide(p->name) : L"Ana bilgisayar";
+}
+
+void startScreen()
+{
+    app.screen = std::make_unique<ScreenHost>(windowsScreen(),
+                                              [](const Key& k, const Bytes& b) {
+                                                  Station* s = app.wired;
+                                                  return s && s->screen(k, b);
+                                              },
+                                              [](const std::optional<Key>& who) {
+                                                  {
+                                                      const std::lock_guard<std::mutex> hold(app.lock);
+                                                      app.watcher = who;
+                                                  }
+                                                  onUi([who] { // buradaki de bilsin
+                                                      if (who)
+                                                          announce(nameOf(*who) + L" bu ekranı görüyor.");
+                                                      else
+                                                          tellNews(L"");
+                                                  });
+                                              });
+}
+
 void chooseFolder(const SyncHost::Shared& s)
 {
     IFileOpenDialog* d = nullptr;
@@ -586,6 +621,7 @@ void startStation()
         app.hands.drop(key);
         giveMonitorBack(key);
         app.sync->unlinked(key);
+        app.screen->unlinked(key);
         refresh();
         onUi([key] {
             if (app.guestOf != key)
@@ -630,6 +666,7 @@ void startStation()
                 s->input(key, reply);
         });
     };
+    e.screen = [](const Key& key, const Bytes& b) { app.screen->heard(key, b); };
     e.sync = [](const Key& key, const Bytes& b) { app.sync->heard(key, b); };
     e.progress = [](const Progress& p) {
         if (p.cargo == Cargo::Sync)
@@ -673,6 +710,7 @@ void startStation()
     };
     app.clip = std::make_unique<Clip>();
     startSync();
+    startScreen();
     app.station = std::make_unique<Station>(std::move(o), std::move(e));
     app.wired = app.station.get();
     if (app.station->listening() && app.station->store().peers().empty())
@@ -684,8 +722,10 @@ void update()
     std::wstring big, small_, button, tip = kTitle;
     std::string code;
     std::wstring news;
+    std::optional<Key> watcher;
     {
         const std::lock_guard<std::mutex> hold(app.lock);
+        watcher = app.watcher;
         code = app.code;
         news = app.news;
     }
@@ -699,7 +739,7 @@ void update()
         small_ = L"Kapım (47610) başka bir programda. Onu kapatıp beni yeniden aç.";
     } else if (!code.empty()) {
         big = wide(code.substr(0, 3) + " " + code.substr(3));
-        small_ = L"Ana bilgisayarda bu kodu yaz. Eşleşince oradaki Gardi bu bilgisayarda da çalışabilecek, fareyi, klavyeyi ve panoyu kullanabilecek. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
+        small_ = L"Ana bilgisayarda bu kodu yaz. Eşleşince oradaki Gardi bu bilgisayarda da çalışabilecek, fareyi, klavyeyi ve panoyu kullanabilecek, ekranı görebilecek. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
         button = L"Vazgeç";
     } else {
         folder = true;
@@ -713,7 +753,7 @@ void update()
         if (!news.empty())
             small_ += L"\n\n" + news;
         button = L"Bilgisayar ekle";
-        tip = std::wstring(kTitle) + L": " + big;
+        tip = std::wstring(kTitle) + L": " + (watcher ? nameOf(*watcher) + L" bu ekranı görüyor" : big);
     }
     SetWindowTextW(app.big, big.c_str());
     SetWindowTextW(app.small_, small_.c_str());

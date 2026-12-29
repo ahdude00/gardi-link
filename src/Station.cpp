@@ -557,6 +557,9 @@ void Station::onMessage(Link& link, Msg type, Reader& r)
     case Msg::Sync:
         tell(m_events.sync, link.key, r.rest());
         break;
+    case Msg::Screen:
+        tell(m_events.screen, link.key, r.rest());
+        break;
     case Msg::Clip: {
         const size_t size = r.u32(), at = r.u32();
         if (at == 0) {
@@ -790,6 +793,16 @@ bool Station::clip(const Key& peer, const Bytes& all, const std::atomic<bool>& c
             return false;
     }
     return true;
+}
+
+bool Station::screen(const Key& peer, const Bytes& message)
+{
+    std::shared_ptr<Link> link;
+    {
+        const std::lock_guard<std::mutex> hold(m_lock);
+        link = linkOf(peer);
+    }
+    return link && link->channel->send(Msg::Screen, message);
 }
 
 bool Station::input(const Key& peer, const std::string& line)

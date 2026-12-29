@@ -26,11 +26,13 @@ Qt'siz, saf C++17. Gardi bunu submodule olarak alır; ayrıca kurulması gereken
   işaretlediği gitmez; kopyalanan dosyalar daha geçmiyor.
 - **Aynı monitör:** İki bilgisayar aynı monitöre bağlıysa `Ctrl+Alt+Enter` monitörün girişini, fareyi ve klavyeyi birlikte
   geçirir (DDC/CI). Monitörün bunu desteklemesi ve ayarlarında açık olması gerekir.
+- **Uzak ekran:** Öbür bilgisayarın ana ekranı burada bir pencerede. H.264, Windows'un kendi çeviricisiyle; yetişilemezse kare
+  atlar, geride kalmaz. Şimdilik yalnızca görüntü.
 - **Birden çok bilgisayar:** Ana bilgisayar istediği kadarıyla eşleşir.
 
 ## Daha olmayanlar
 
-Yönetici pencereleri, uzak ekran.
+Uzak ekranda fare ve klavye, yönetici pencereleri.
 
 Gönderen program kapanırsa yarım kalan gönderme unutulur; yeniden gönderilince baştan başlar.
 

@@ -26,6 +26,8 @@ enum class Msg : uint8_t {
     Clip = 7,     // pano, parça parça: bütünün boyu, bu parçanın yeri, içerik
     Sync = 8,     // klasör eşitlemenin soruları ve cevapları (Sync.cpp)
 
+    Screen = 9,   // ekran görüntüsü (Screen.cpp)
+
     Offer = 16,   // dosya listesi, parça parça
     Want = 17,    // alan: şu dosyayı şu bayttan sonra gönder
     Data = 18,
