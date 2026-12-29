@@ -16,6 +16,7 @@ public:
     void act(const gardi::Key& from, const std::string& line, const std::function<void(const std::string&)>& reply); // Station'ın iş parçacıklarından
     void drop(const gardi::Key& from); // bağlantı koptu
     void release();                    // basılı ne varsa bırakır
+    static std::string screen();       // bu bilgisayarın ekranı, ana bilgisayara söylenecek satır
 
 private:
     void enter(const gardi::Act& a);

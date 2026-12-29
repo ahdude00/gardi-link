@@ -5,6 +5,7 @@
 #include "Store.h"
 #include "Test.h"
 
+#include <cmath>
 #include <fstream>
 
 using namespace gardi;
@@ -148,11 +149,11 @@ static void storing(const fs::path& dir)
 static void reaching()
 {
     // Satırlar: yazılan aynen okunur, bozuk olan hiçbir şey yaptırmaz
-    for (const char* good : {"gir 1 32768 96", "gir -1 0 144", "m -3 12", "b 1 1", "b 5 0", "t -120 0", "k 65 30 0 1", "cik", "don 65535"}) {
+    for (const char* good : {"gir 1 32768 96", "gir -1 0 144", "m -3 12", "b 1 1", "b 5 0", "t -120 0", "k 65 30 0 1", "cik", "don 65535", "gir -2 9 96", "gir 2 0 96", "ekran 1920 1080 144", "kim 3"}) {
         const auto a = readAct(good);
         CHECK(a && write(*a) == good);
     }
-    for (const char* bad : {"", " ", "m", "m 1", "m 1 2 3", "m 1  2", "m a 2", "m 1 2 ", "m 99999 0", "m -", "m - 1", "b 0 1", "b 6 1", "b 1 2", "k 256 1 0 1", "k 1 1 0", "gir 0 5 96", "gir 1 70000 96",
+    for (const char* bad : {"", " ", "m", "m 1", "m 1 2 3", "m 1  2", "m a 2", "m 1 2 ", "m 99999 0", "m -", "m - 1", "b 0 1", "b 6 1", "b 1 2", "k 256 1 0 1", "k 1 1 0", "gir 0 5 96", "gir 3 5 96", "ekran 0 5 96", "ekran 1920 1080", "kim -1", "gir 1 70000 96",
                             "gir 1 5 0", "cik 1", "don -1", "don", "M 1 2", "mm 1 2", "m 0x1 2", "m 99999999999999999999 1"})
         CHECK(!readAct(bad));
     CHECK(write({Act::Move, 1000000, -1000000}) == "m 32767 -32768");
@@ -163,10 +164,10 @@ static void reaching()
     CHECK(d.beyond(1, 3205, 500) == 6 && d.beyond(-1, -4, 500) == 4 && d.beyond(-1, 5, 500) == 0);
     CHECK(d.beyond(1, 1930, 100) == 11); // o yükseklikte yanında ekran yok
     CHECK(d.beyond(-1, 1915, 500) == 0);
-    CHECK(d.corner(3199, 405) && d.corner(-5, 1075) && !d.corner(3199, 700));
-    CHECK(d.level(0) == 0 && d.level(1079) == 65535 && d.level(-50) == 0);
+    CHECK(d.corner(1, 3199, 405) && d.corner(-1, -5, 1075) && !d.corner(1, 3199, 700) && !d.corner(2, 500, 1080) && d.corner(2, 1918, 1081) && d.corner(-2, 5, -3));
+    CHECK(d.level(1, {0, 0}) == 0 && d.level(-1, {9, 1079}) == 65535 && d.level(1, {0, -50}) == 0 && d.level(2, {3199, 9}) == 65535);
     for (const int y : {0, 401, 700, 1079}) {
-        const Spot in = d.entrance(-1, d.level(y));
+        const Spot in = d.entrance(-1, d.level(-1, {0, y}));
         CHECK(in.x == 0 && in.y == y);
     }
     CHECK(d.entrance(1, 65535).x == 3199);
@@ -174,7 +175,45 @@ static void reaching()
     const Spot n = d.nearest(5000, -20);
     CHECK((n.x == 3199 && n.y == 400));
     const Desk none;
-    CHECK(none.beyond(1, 5000, 5) == 0 && none.nearest(3, 4).x == 3 && none.level(5) >= 0);
+    CHECK(none.beyond(1, 5000, 5) == 0 && none.nearest(3, 4).x == 3 && none.level(1, {0, 5}) >= 0);
+
+    // Üst ve alt
+    CHECK(d.beyond(-2, 500, -7) == 7 && d.beyond(-2, 2500, 390) == 10 && d.beyond(2, 500, 1085) == 6 && d.beyond(2, 500, 1079) == 0);
+    CHECK(d.entrance(-2, 0).x == 0 && d.entrance(-2, 0).y == 0 && d.entrance(2, 65535).x == 3199 && d.entrance(2, 65535).y == 1079);
+
+    // Öbür bilgisayar ikinci ekranın üstünde, biraz sağa kaymış
+    const Box up{2000, -680, 3920, 400};
+    CHECK(d.cross(-2, 2100, 395, up) && *d.cross(-2, 2100, 395, up) == std::lround(100.0 / 1919 * 65535));
+    CHECK(!d.cross(-2, 1950, 395, up));  // orada o yok
+    CHECK(!d.cross(-2, 500, -5, up));    // birinci ekranın üstü boş
+    CHECK(!d.cross(1, 3205, 500, up));   // sağı da
+    CHECK(!d.cross(-2, 2100, 405, up));  // daha içeride
+    const Spot b = d.back(-2, *d.cross(-2, 2100, 395, up), up);
+    CHECK(b.x == 2100 && b.y == 403);
+    const Box low{-1920, 600, 0, 1680}; // solda, aşağı taşıyor
+    CHECK(!d.cross(-1, -4, 599, low) && *d.cross(-1, -4, 600, low) == 0);
+    CHECK(d.back(-1, 0, low).x == 3 && d.back(-1, 0, low).y == 600);
+    CHECK(d.back(-1, 65535, low).y == 1079); // orada bizim ekranımız yok: en yakını
+
+    // Yapışma: hiçbir zaman üst üste binmez, hep bir kenara değer
+    const auto same = [](const Box& p, const Box& q) { return p.l == q.l && p.t == q.t && p.r == q.r && p.b == q.b; };
+    const Desk one({{0, 0, 1920, 1080}});
+    CHECK(same(one.snap({2100, 30, 4020, 1110}), {1920, 0, 3840, 1080}));       // sağ, uçlar hizalandı
+    CHECK(same(one.snap({2100, 300, 4020, 1380}), {1920, 300, 3840, 1380}));    // hizaya uzak: olduğu yerde
+    CHECK(same(one.snap({300, -900, 1580, -100}), {320, -800, 1600, 0}));       // üst, ortalandı
+    CHECK(same(one.snap({900, 5000, 2820, 6080}), {900, 1080, 2820, 2160}));    // alt
+    CHECK(same(one.snap({5000, 5000, 6920, 6080}), {1920, 864, 3840, 1944}));   // köşeden: en az bir parmak değer
+    for (int x = -4000; x < 5000; x += 370)
+        for (int y = -3000; y < 3000; y += 290) {
+            const Box k = d.snap({x, y, x + 1536, y + 864});
+            CHECK(k.r - k.l == 1536 && k.b - k.t == 864);
+            bool touches = false;
+            for (const Box& m : {Box{0, 0, 1920, 1080}, Box{1920, 400, 3200, 1080}}) {
+                CHECK(!(k.l < m.r && k.r > m.l && k.t < m.b && k.b > m.t));
+                touches = touches || ((k.l == m.r || k.r == m.l) && k.t < m.b && k.b > m.t) || ((k.t == m.b || k.b == m.t) && k.l < m.r && k.r > m.l);
+            }
+            CHECK(touches && same(d.snap(k), k)); // bir daha yapışınca kıpırdamaz
+        }
 
     Push p(40, 80);
     CHECK(!p.add(500, 1000)); // çarpıp durdu

@@ -70,7 +70,7 @@ Pakette daha yeni bir `Karsilayici.exe` varsa çalışanın yerine geçer.
 ## 7. Fare ve klavye
 
 `Input` mesajları, her biri `src/Reach.h`'de anlatılan bir satır. Yalnızca arayan yönetir; dinleyen ancak "geldiği kenardan geri
-çıktı" (`don`) diyebilir. Dinleyen `gir` duymadan hiçbir şey yapmaz, bozuk ya da sınır dışı satırı atlar, `cik` gelince ya da
+çıktı" (`don`) ve ekranının boyutunu (`ekran`) söyleyebilir. Dinleyen `gir` duymadan hiçbir şey yapmaz, bozuk ya da sınır dışı satırı atlar, `cik` gelince ya da
 bağlantı kopunca basılı tuşları bırakır. Tuşun yeri (tarama kodu) gider, harfini öbür bilgisayarın klavye düzeni verir.
 
 Ana bilgisayarda tuşları dinleyen program ayrıdır (`apps/kumanda`): ağa çıkmaz, geçilmemişken hiçbir tuşu bildirmez.

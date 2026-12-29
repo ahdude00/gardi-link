@@ -334,6 +334,7 @@ void startStation()
     e.linked = [](const Linked& l) {
         refresh();
         onUi([key = l.key] {
+            app.station->input(key, Hands::screen());
             if (app.guestHere && app.guestOf != key)
                 return; // misafir başka bir bilgisayarın yanında
             app.guestOf = key;
@@ -533,6 +534,11 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         layout();
         return 0;
     }
+    case WM_DISPLAYCHANGE:
+        if (app.station)
+            for (const Linked& l : app.station->links())
+                app.station->input(l.key, Hands::screen());
+        break;
     case WM_DPICHANGED: {
         const RECT* r = reinterpret_cast<const RECT*>(lp);
         SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);

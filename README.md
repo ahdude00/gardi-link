@@ -17,7 +17,7 @@ Qt'siz, saf C++17. Gardi bunu submodule olarak alır; ayrıca kurulması gereken
   hiçbir zaman yazılmaz.
 - **Misafir Gardi:** Ana bilgisayardaki Gardi kendi programını yollar, Karşılayıcı onu açar ve ikisinin haberlerini taşır.
   Paket yalnızca eşleşilen bilgisayardan alınır; bağlantı kopunca misafir kapanır.
-- **Fare ve klavye:** Ana bilgisayarın ekranının kenarına dayanınca imleç öbür bilgisayara geçer (`GardiKumanda.exe`, yalnızca
+- **Fare ve klavye:** Ana bilgisayarın ekranının, öbür bilgisayardan yana olan kenarına (dört yandan biri) dayanınca imleç oraya geçer (`GardiKumanda.exe`, yalnızca
   açılınca çalışır). `Ctrl+Alt+Esc` her durumda geri getirir. Yönetici pencerelerine ve Windows'un izin ekranına uzanamaz.
 - **Birden çok bilgisayar:** Ana bilgisayar istediği kadarıyla eşleşir.
 

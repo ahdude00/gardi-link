@@ -7,17 +7,21 @@
 
 // İmlecin bir bilgisayardan öbürüne geçmesinin hesabı: kenarlar, dayanma, iki yanın konuştuğu satırlar. Windows'a dokunmaz.
 //
-//   ana -> öbür   gir <yan> <y> <dpi>      ana bilgisayarın o yanından (-1 sol, 1 sağ) geçti; y: 0..65535, yukarıdan aşağı
+// Yanlar: -1 sol, 1 sağ, -2 üst, 2 alt. "Yer", o yandaki kenar boyunca 0..65535: yukarıdan aşağı ya da soldan sağa.
+//
+//   ana -> öbür   gir <yan> <yer> <dpi>    ana bilgisayarın o yanından geçti; yer: öbür bilgisayarın kenarında
 //                 m <dx> <dy>              fare, ana bilgisayarın pikseliyle
 //                 b <1..5> <0|1>           düğme: sol, sağ, orta, yandakiler
 //                 t <dikey> <yatay>        tekerlek (120 bir tık)
 //                 k <vk> <tarama> <ek> <0|1>   tuş
 //                 cik                      ana bilgisayar vazgeçti: basılı ne varsa bırakılır
-//   öbür -> ana   don <y>                  geldiği kenardan geri çıktı
+//   öbür -> ana   don <yer>                geldiği kenardan geri çıktı
+//                 ekran <en> <boy> <dpi>   ekranlarının bütünü; bağlanınca ve değişince
+//   Kumanda -> Gardi, "gir"den hemen önce:   kim <numara>
 namespace gardi {
 
 struct Act {
-    enum What { Enter, Move, Button, Wheel, Key, Leave, Back } what = Leave;
+    enum What { Enter, Move, Button, Wheel, Key, Leave, Back, Screen, Who } what = Leave;
     int a = 0, b = 0, c = 0, d = 0; // satırdaki sırayla
 };
 std::optional<Act> readAct(const std::string& line); // bozuk ya da sınır dışıysa boş
@@ -39,9 +43,14 @@ public:
     const Box& all() const { return m_all; }
     Spot nearest(double x, double y) const;       // en yakın ekranın içindeki piksel
     double beyond(int side, double x, double y) const; // o yandaki son ekranı ne kadar aştı; yanında ekran varsa 0
-    bool corner(double x, double y) const;        // ekranın köşesine çok yakın: kapatma düğmesi, masaüstünü göster
-    int level(int y) const;                       // 0..65535
+    bool corner(int side, double x, double y) const;   // o kenarın ucuna çok yakın: kapatma düğmesi, masaüstünü göster
+    int level(int side, Spot at) const;
     Spot entrance(int side, int level) const;     // o yanın kenarı
+
+    // ---- yanında duran başka bir bilgisayarın ekranı (bu bilgisayarın pikselleriyle)
+    std::optional<int> cross(int side, double x, double y, const Box& other) const; // kenarın tam orasında o varsa: onun kenarındaki yer
+    Spot back(int side, int level, const Box& other) const; // oradan dönünce
+    Box snap(const Box& other) const; // en yakın boş kenara yapıştırır, uçlar ve ortalar yakınsa hizalar
 
 private:
     const Box& at(double x, double y) const;

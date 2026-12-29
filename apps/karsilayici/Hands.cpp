@@ -63,7 +63,7 @@ void Hands::act(const Key& from, const std::string& line, const std::function<vo
     switch (a->what) {
     case Act::Move:
         if (move(*a)) {
-            const Act back{Act::Back, m_desk.level(m_put.y)};
+            const Act back{Act::Back, m_desk.level(m_side, m_put)};
             letGo();
             m_from.reset();
             reply(write(back));
@@ -99,6 +99,14 @@ void Hands::release()
     const std::lock_guard<std::mutex> hold(m_lock);
     letGo();
     m_from.reset();
+}
+
+std::string Hands::screen()
+{
+    const Desk d = desk();
+    UINT dpi = 96, same = 96;
+    GetDpiForMonitor(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &dpi, &same);
+    return write({Act::Screen, d.all().r - d.all().l, d.all().b - d.all().t, int(dpi)});
 }
 
 void Hands::enter(const Act& a)

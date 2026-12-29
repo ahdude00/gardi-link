@@ -11,6 +11,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 
 using namespace gardi;
@@ -166,19 +167,23 @@ void remote(const fs::path& greeter, const fs::path& dir)
     Sleep(200);
     {
         const std::lock_guard<std::mutex> hold(lock);
-        CHECK(replies.empty());
+        CHECK(replies.size() == 1 && readAct(replies[0]) && readAct(replies[0])->what == Act::Screen); // bağlanınca ekranını söyledi
+        std::printf("%s\n", replies.empty() ? "" : replies[0].c_str());
     }
     tell("b 1 0");
     tell("m -200 0");
     CHECK(until([&] {
         const std::lock_guard<std::mutex> hold(lock);
-        return replies.size() == 1 && readAct(replies[0]) && readAct(replies[0])->what == Act::Back;
+        return replies.size() == 2 && readAct(replies[1]) && readAct(replies[1])->what == Act::Back;
     }));
     tell("m 300 0"); // yolda kalan
     Sleep(200);
     CHECK(cursor().x == 0);
 
     // Tuş ve düğme basılıyken bağlantı gider: ikisi de bırakılır
+    tell("gir -2 65535 " + std::to_string(dpi)); // ana bilgisayarın üstünden: buranın altından girer
+    CHECK(until([] { return cursor().x == GetSystemMetrics(SM_CXSCREEN) - 1 && cursor().y == GetSystemMetrics(SM_CYSCREEN) - 1; }));
+    tell("cik");
     tell(enter);
     tell("m 100 0");
     tell("b 1 1");
@@ -238,7 +243,10 @@ void local(const fs::path& helm)
         CHECK(lines.size() == 1); // geçmedi, tuşu da söylemedi
     }
 
-    c.send("yan 0 1");
+    // 0: sağda, 100 piksel aşağıda başlıyor. 7: üstte, sağ yarıda.
+    const Box right{w, 100, w + 1920, 100 + h}, up{w / 2, -1080, w / 2 + 1920, 0};
+    const auto box = [](const Box& b) { return " " + std::to_string(b.l) + " " + std::to_string(b.t) + " " + std::to_string(b.r) + " " + std::to_string(b.b); };
+    c.send("yerler 0" + box(right) + " 7" + box(up));
     Sleep(200);
     lean(-1, 300);
     hand(MOUSEEVENTF_LEFTDOWN);
@@ -246,6 +254,10 @@ void local(const fs::path& helm)
     hand(MOUSEEVENTF_LEFTUP);
     SendMessageW(edit, EM_SETSEL, 1000, 1000); // sürükleme yazıyı seçti: sonraki harf üstüne yazmasın
     lean(1, 3); // köşede
+    lean(1, 60); // o yükseklikte öbür ekran yok
+    SetCursorPos(w / 4, 5);
+    for (int i = 0; i < 20; ++i, Sleep(15))
+        hand(MOUSEEVENTF_MOVE, 0, -12); // üstte ama öbürünün solunda
     CHECK(count(Act::Enter) == 0);
     print("gecmemeli");
     SetCursorPos(w / 2, 300);
@@ -254,6 +266,7 @@ void local(const fs::path& helm)
     CHECK(until([&] { return count(Act::Enter) == 1; }));
     Sleep(300);
     print("gecis");
+    CHECK(said("kim 0") && said("gir 1 " + std::to_string(std::lround(200.0 / (h - 1) * 65535)) + " " + std::to_string(GetDpiForSystem())));
     const Spot parked = cursor();
     const int clicksAway = clicks;
     forget();
@@ -272,10 +285,26 @@ void local(const fs::path& helm)
     press('Y', true);
     c.send("don 16384");
     CHECK(until([&] { return cursor().x == w - 4; }));
-    CHECK(std::abs(cursor().y - 16384 * (h - 1) / 65535) <= 1);
+    CHECK(std::abs(cursor().y - 100 - 16384 * (h - 1) / 65535) <= 1);
     press('Y', false);
     tap('F');
     CHECK(until([&] { return typed() == before + "ef"; }));
+
+    // Üstten
+    forget();
+    SetCursorPos(w / 2 + 100, 5);
+    for (int i = 0; i < 20; ++i, Sleep(15))
+        hand(MOUSEEVENTF_MOVE, 0, -12);
+    CHECK(until([&] { return said("kim 7") && count(Act::Enter) == 1; }));
+    print("ustten");
+    {
+        const std::lock_guard<std::mutex> hold(lock);
+        for (const std::string& s : lines)
+            if (const auto a = readAct(s); a && a->what == Act::Enter)
+                CHECK(a->a == -2 && std::abs(a->b - 100.0 / 1919 * 65535) < 40);
+    }
+    c.send("don 0");
+    CHECK(until([&] { return cursor().x == w / 2 && cursor().y == 3; }));
 
     // Acil dönüş
     forget();
@@ -293,8 +322,17 @@ void local(const fs::path& helm)
     lean(1, 300);
     CHECK(until([&] { return count(Act::Enter) == 1; }));
     c.send("birak");
-    CHECK(until([&] { return cursor().x == w - 4; }));
+    CHECK(until([&] { return cursor().x > w - 8 && std::abs(cursor().y - 300) < 3; })); // çıktığı yer
     CHECK(count(Act::Leave) == 0);
+
+    // O bilgisayar listeden çıktı
+    forget();
+    lean(1, 300);
+    CHECK(until([&] { return count(Act::Enter) == 1; }));
+    c.send("yerler 7" + box(up));
+    CHECK(until([&] { return count(Act::Leave) == 1 && cursor().x > w - 8; }));
+    c.send("yerler 0" + box(right));
+    Sleep(100);
 
     // Geçilmişken Gardi kapanır
     forget();

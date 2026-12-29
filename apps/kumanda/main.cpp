@@ -2,8 +2,8 @@
 // açınca çalıştırır, kapatınca kapatır. Ağa çıkmaz, hiçbir şey kaydetmez: geçilmişken olanları satır satır Gardi'ye söyler
 // (Reach.h), geçilmemişken tuşları hiç söylemez.
 //
-//   Gardi -> buraya   yan <sol 0|1> <sağ 0|1>   hangi kenarın ardında bağlı bir bilgisayar var
-//                     don <y>                   öbüründen geri çıktı
+//   Gardi -> buraya   yerler [<numara> <sol> <üst> <sağ> <alt>]...   bağlı bilgisayarların ekranları, bununkinin çevresinde
+//                     don <yer>                 öbüründen geri çıktı
 //                     birak                     bağlantı koptu: hemen dön
 //   buradan -> Gardi  hazir, sonra Reach.h'deki satırlar
 //
@@ -18,9 +18,11 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <thread>
 #include <utility>
 
@@ -43,9 +45,10 @@ struct App { // hepsi ana iş parçacığında
     HHOOK mouse = nullptr, keys = nullptr;
     HWND cover = nullptr;
     Desk desk;
-    bool left = false, right = false; // o yanda bağlı biri var
+    std::map<int, Box> others; // numarasıyla
     bool away = false;
-    int side = 1;
+    int side = 1, who = 0;
+    Spot exit;     // çıktığı yer
     POINT base{};  // geçilmişken imlecin gerçekte durduğu yer
     Push push{40, 80};
     std::set<int> hereButtons, sentButtons;
@@ -91,16 +94,19 @@ bool confined()
 
 // ---------------------------------------------------------------- geçiş
 
-void leave(int side, POINT at)
+void leave(int side, int who, int level)
 {
     app.side = side;
+    app.who = who;
     app.away = true;
     GetCursorPos(&app.base);
+    app.exit = {app.base.x, app.base.y};
     app.sentButtons.clear();
     app.sentKeys.clear();
     UINT dpi = 96, same = 96;
     GetDpiForMonitor(MonitorFromPoint(app.base, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &dpi, &same);
-    say({Act::Enter, side, app.desk.level(at.y), int(dpi)});
+    say({Act::Who, who});
+    say({Act::Enter, side, level, int(dpi)});
     PostThreadMessageW(app.thread, kGo, 0, 0); // pencere işi hook'un içinde olmaz
 }
 void park() // imleç ortada, onu göstermeyen küçük bir pencerenin üstünde bekler
@@ -122,8 +128,8 @@ void comeBack(std::optional<int> level, bool tellThem)
         say({Act::Leave});
     ShowWindow(app.cover, SW_HIDE);
     readDesk();
-    Spot at = app.desk.entrance(app.side, level.value_or(32768));
-    at.x -= app.side * 3;
+    const auto other = app.others.find(app.who);
+    const Spot at = level && other != app.others.end() ? app.desk.back(app.side, *level, other->second) : app.desk.nearest(app.exit.x, app.exit.y);
     SetCursorPos(at.x, at.y);
     app.push.reset();
     SetThreadExecutionState(ES_CONTINUOUS);
@@ -159,12 +165,20 @@ LRESULT CALLBACK onMouse(int code, WPARAM w, LPARAM l)
                 say({Act::Move, dx, dy});
             return 1;
         }
-        if ((app.left || app.right) && app.hereButtons.empty()) {
-            for (const int side : {-1, 1}) {
-                const double beyond = (side < 0 ? app.left : app.right) ? app.desk.beyond(side, e.pt.x, e.pt.y) : 0;
-                if (beyond > 0 && !app.desk.corner(e.pt.x, e.pt.y) && app.push.add(beyond, int64_t(GetTickCount64())) && !confined()) {
-                    leave(side, e.pt);
-                    return 1;
+        if (!app.others.empty() && app.hereButtons.empty()) {
+            for (const int side : {-1, 1, -2, 2}) {
+                const double beyond = app.desk.beyond(side, e.pt.x, e.pt.y);
+                if (beyond <= 0 || app.desk.corner(side, e.pt.x, e.pt.y))
+                    continue;
+                for (const auto& [who, box] : app.others) {
+                    const auto level = app.desk.cross(side, e.pt.x, e.pt.y, box);
+                    if (!level)
+                        continue;
+                    if (app.push.add(beyond, int64_t(GetTickCount64())) && !confined()) {
+                        leave(side, who, *level);
+                        return 1;
+                    }
+                    break;
                 }
             }
         }
@@ -249,15 +263,19 @@ void look() // iki saniyede bir
 
 void obey(const std::string& line)
 {
-    int a = 0, b = 0;
+    std::istringstream words(line);
+    std::string first;
+    words >> first;
     if (line == "birak") {
         comeBack(std::nullopt, false);
     } else if (const auto act = readAct(line); act && act->what == Act::Back) {
         comeBack(act->a, false);
-    } else if (std::sscanf(line.c_str(), "yan %d %d", &a, &b) == 2) {
-        app.left = a != 0;
-        app.right = b != 0;
-        if (app.away && !(app.side < 0 ? app.left : app.right))
+    } else if (first == "yerler") {
+        app.others.clear();
+        int who = 0;
+        for (Box b; words >> who >> b.l >> b.t >> b.r >> b.b;)
+            app.others[who] = b;
+        if (app.away && !app.others.count(app.who))
             comeBack(std::nullopt, true);
     }
 }
