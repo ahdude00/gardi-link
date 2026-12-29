@@ -8,6 +8,7 @@
 //
 //   --sessiz              penceresiz başlar (Windows açılırken)
 //   --guncelle            Misafir Gardi'nin paketinden çıkan yeni sürüm: çalışanın yerine geçer
+//   --yenileme            az önce yenilenemedi: bu açılışta yeniden denenmesin
 //   --izin | --izin-sil   yönetici olarak: güvenlik duvarı kuralı
 //   --deneme <klasör>     hiçbir şey kurmadan o klasörle çalışır; kodu <klasör>\kod.txt'ye yazar (derleme sunucusu)
 #include "Child.h"
@@ -123,14 +124,20 @@ uint64_t versionOf(const fs::path& exe)
 // Çalışan Karşılayıcı'yı kapatır; kapandıysa ya da zaten yoksa true
 bool closeOther()
 {
-    for (int i = 0; i < 100; ++i) {
-        const HWND other = FindWindowW(kClass, nullptr);
-        if (!other)
-            break;
-        if (i == 0)
-            PostMessageW(other, WM_COMMAND, Quit, 0);
-        Sleep(100);
+    const HWND other = FindWindowW(kClass, nullptr);
+    if (!other)
+        return true;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(other, &pid);
+    // Penceresi hemen kapanır ama bağlantıya güle güle deyip dosyasını bırakması birkaç saniye sürebilir: süreç beklenir
+    const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    PostMessageW(other, WM_COMMAND, Quit, 0);
+    if (process) {
+        WaitForSingleObject(process, 30000);
+        CloseHandle(process);
     }
+    for (int i = 0; i < 100 && FindWindowW(kClass, nullptr); ++i)
+        Sleep(100);
     return !FindWindowW(kClass, nullptr);
 }
 
@@ -158,8 +165,8 @@ bool install(HWND owner)
     const fs::path to = place();
     if (!fs::equivalent(self(), to, e)) {
         fs::create_directories(to.parent_path(), e);
-        bool copied = false; // az önce kapanan eskisi dosyayı bir an daha tutabilir
-        for (int i = 0; i < 30 && !copied; ++i) {
+        bool copied = false; // güvenlik programı dosyaya bakıyor olabilir
+        for (int i = 0; i < 150 && !copied; ++i) {
             copied = CopyFileW(self().c_str(), to.c_str(), FALSE) != 0;
             if (!copied)
                 Sleep(100);
@@ -270,6 +277,15 @@ void openGuest()
         tellNews(L"Gardi burada açılamadı; dosyalar yine gelir.");
 }
 
+// Paketteki Karşılayıcı daha yeniyse o bizi kapatır, yerimize geçer
+bool renew()
+{
+    const fs::path dir = current(), newer = dir / "Karsilayici.exe";
+    if (app.trial || dir.empty() || versionOf(newer) <= versionOf(self()))
+        return false;
+    return INT_PTR(ShellExecuteW(nullptr, L"open", newer.c_str(), L"--guncelle", nullptr, SW_SHOWNORMAL)) > 32;
+}
+
 // Eşleştiğimiz bilgisayar programını yolladı: yerine konur, eskisinin yerine açılır
 void takePackage(const fs::path& from)
 {
@@ -293,12 +309,8 @@ void takePackage(const fs::path& from)
             fs::remove_all(it->path(), gone);
     }
     app.station->setPackage(name.substr(6));
-    const fs::path newer = to / "Karsilayici.exe";
-    if (!app.trial && versionOf(newer) > versionOf(self())) {
-        ShellExecuteW(nullptr, L"open", newer.c_str(), L"--guncelle", nullptr, SW_SHOWNORMAL); // bizi kapatır, yerimize geçer
-        return;
-    }
-    openGuest();
+    if (!renew())
+        openGuest();
 }
 
 void startStation()
@@ -663,10 +675,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
     app.trial = first == L"--deneme" && !second.empty();
 
     if (first == L"--guncelle") {
-        if (!installed() || !closeOther() || !install(nullptr))
+        if (!installed())
             return 1;
-        ShellExecuteW(nullptr, L"open", place().c_str(), L"--sessiz", nullptr, SW_SHOWNORMAL);
-        return 0;
+        const bool done = closeOther() && install(nullptr);
+        // Olmadıysa eskisi geri açılır: burada kimse dinlemez kalmasın
+        ShellExecuteW(nullptr, L"open", place().c_str(), done ? L"--sessiz" : L"--sessiz --yenileme", nullptr, SW_SHOWNORMAL);
+        return done ? 0 : 1;
     }
 
     HANDLE single = nullptr;
@@ -711,6 +725,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
     // Kural yalnızca yerindeki kopya için geçerli; başka bir yerden açılan önce onu günceller ("Başla")
     if (app.trial || (installed() && fs::equivalent(self(), place(), e)))
         startStation();
+    if (app.station && second != L"--yenileme")
+        renew(); // geçen sefer yarıda kaldıysa
     update();
     if (!app.silent)
         show();

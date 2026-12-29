@@ -100,9 +100,9 @@ jobs:
         run: |
           build\Release\test_fare.exe "$PWD\build\Release\GardiKumanda.exe" "$PWD\build\Release\Karsilayici.exe" "$env:RUNNER_TEMP\fare"
           if ($LASTEXITCODE) { throw "Olmadı: $LASTEXITCODE" }
-      - name: Yenilemeyi denemek için eski sürümler (0.1.0, 0.2.0)
+      - name: Yenilemeyi denemek için eski sürümler (0.1.0, 0.4.0)
         run: |
-          foreach ($e in @('eski', '4875e52cd76ea454ec7607d2693e9e4ef8637eef'), @('eski2', 'cb9b24d38a5d8a6b8f3e876a3eb1d66360ead44f')) {
+          foreach ($e in @('eski', '4875e52cd76ea454ec7607d2693e9e4ef8637eef'), @('eski2', 'decda3d8e9066f167d43d6bab109d3353858ce18')) {
             $yol = "$env:RUNNER_TEMP\$($e[0])"
             git fetch -q --depth 1 origin $e[1]; if ($LASTEXITCODE) { throw "Eski sürüm alınamadı" }
             git worktree add -q $yol FETCH_HEAD
@@ -173,16 +173,23 @@ jobs:
           "yenileme: $($eski.VersionInfo.FileVersion) -> $((Get-Item $yer).VersionInfo.FileVersion)"
           Kaldir
 
-          # 0.2.0 kuruluyken yenisi Gardi'nin paketiyle gelir: kimse bir şeye basmadan yerine geçer, eşleşme durur, misafir yine açılır
+          # 0.4.0 kuruluyken, başka bir bilgisayar da bağlıyken yenisi Gardi'nin paketiyle gelir: kimse bir şeye basmadan yerine geçer, eşleşme durur, misafir yine açılır
           $eski = Get-ChildItem "$env:RUNNER_TEMP\eski2\build" -Recurse -Filter Karsilayici.exe | Select-Object -First 1
           Kur $eski.FullName
           $yazi = [W.U]::FindWindowExW((Pencere), [IntPtr]::Zero, 'STATIC', [NullString]::Value)
           $kod = Bekle 'kod' { $b = [Text.StringBuilder]::new(99); [void][W.U]::GetWindowTextW($yazi, $b, 99); $x = "$b" -replace ' '; if ($x -match '^\d{6}$') { $x } }
           $d = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\guncel"; $arac = "build\Release\gardi-link.exe"
           & $arac --veri "$d\a" esles 127.0.0.1 $kod; if ($LASTEXITCODE) { throw "Eşleşemedi" }
+          [void][W.U]::PostMessageW((Pencere), 0x111, [IntPtr]100, [IntPtr]::Zero) # Başka bir bilgisayar ekle
+          $kod2 = Bekle 'ikinci kod' { $b = [Text.StringBuilder]::new(99); [void][W.U]::GetWindowTextW($yazi, $b, 99); $x = "$b" -replace ' '; if ($x -match '^\d{6}$') { $x } }
+          & $arac --veri "$d\b" esles 127.0.0.1 $kod2; if ($LASTEXITCODE) { throw "İkincisi eşleşemedi" }
+          $bagli = Start-Process $arac '--veri', "`"$d\b`"", 'bekle' -PassThru -WindowStyle Hidden; Start-Sleep 3
           $m = New-Item -ItemType Directory -Force "$d\surum-0123456789abcdef"; Copy-Item build\Release\sahte-misafir.exe "$m\Gardi.exe"; Copy-Item build\Release\Karsilayici.exe $m
+          $t = Get-Date
           & $arac --veri "$d\a" paket "$m"; if ($LASTEXITCODE) { throw "Paket gönderilemedi" }
           [void](Bekle 'paketteki yenisi dinliyor' { $b = Get-NetTCPConnection -State Listen -LocalPort 47610 -ErrorAction Ignore | Select-Object -First 1; $b -and (Get-Process -Id $b.OwningProcess).Path -eq $yer -and (Get-FileHash $yer).Hash -eq $yeni })
+          "güncelleme $([math]::Round(((Get-Date) - $t).TotalSeconds, 1)) sn sürdü"
+          Stop-Process $bagli
           if ((Kurallar).Count -ne 2) { throw "Güncelleme kuralı bozdu" }
           Set-Content "$d\not.txt" 'x'; & $arac --veri "$d\a" gonder "$d\not.txt"; if ($LASTEXITCODE) { throw "Güncellemeden sonra eşleşme kalmadı" }
           [void](Bekle 'misafir yeni sürümde açıldı' { (Get-Content "$env:LOCALAPPDATA\myGuard\GardiKarsilayici\misafir\surum-0123456789abcdef\duyduklari.txt" -Encoding UTF8 -ErrorAction Ignore) -match '"paket"' })
