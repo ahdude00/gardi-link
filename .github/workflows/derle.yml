@@ -144,29 +144,29 @@ jobs:
           $satirlar = [Collections.Generic.List[string]]::new(); $okunan = $g.StandardOutput.ReadLineAsync()
           function Oku { while ($script:okunan.Wait(150)) { if ($null -eq $script:okunan.Result) { break }; $satirlar.Add($script:okunan.Result); $script:okunan = $g.StandardOutput.ReadLineAsync() } }
           function De($s) { $g.StandardInput.WriteLine($s); $g.StandardInput.Flush(); Start-Sleep -Milliseconds 150 }
-          function Var($s) { Oku; if (-not ($satirlar -match $s)) { throw "Kumanda '$s' demedi: $($satirlar -join ' | ')" }; "tamam: $s"; }
+          function Dedi($s) { Oku; if (-not ($satirlar -match $s)) { throw "Kumanda '$s' demedi: $($satirlar -join ' | ')" }; "tamam: $s"; }
           function Dayan { for ($i = 0; $i -lt 15; $i++) { [F]::mouse_event(1, 12, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 15 } }
-          Var '^hazir$'
+          Dedi '^hazir$'
           [void][F]::SetCursorPos($w - 5, 300); Dayan; [F]::keybd_event(65, 30, 8, [IntPtr]::Zero); [F]::keybd_event(65, 30, 10, [IntPtr]::Zero); Oku
           if ($satirlar.Count -ne 1) { throw "Kimse yokken geçti ya da tuşu söyledi: $($satirlar -join ' | ')" }
           Ol 'geçmemişken tuş burada' { [F]::Text() -ceq 'aBca' }
           De 'yan 0 1'
-          [void][F]::SetCursorPos($w - 5, 300); Dayan; Var "^gir 1 $([math]::Round(300 / ($h - 1) * 65535)) \d+$"
+          [void][F]::SetCursorPos($w - 5, 300); Dayan; Dedi "^gir 1 $([math]::Round(300 / ($h - 1) * 65535)) \d+$"
           Start-Sleep -Milliseconds 200; $durur = [F]::Where(); $satirlar.Clear()
           [F]::mouse_event(1, 9, -4, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100; [F]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [F]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); [F]::mouse_event(0x800, 0, 0, -120, [IntPtr]::Zero)
           [F]::keybd_event(88, 45, 8, [IntPtr]::Zero); [F]::keybd_event(88, 45, 10, [IntPtr]::Zero)
-          Var '^m \d+ -\d+$'; Var '^b 1 1$'; Var '^b 1 0$'; Var '^t -120 0$'; Var '^k 88 45 0 1$'; Var '^k 88 45 0 0$'
+          Dedi '^m \d+ -\d+$'; Dedi '^b 1 1$'; Dedi '^b 1 0$'; Dedi '^t -120 0$'; Dedi '^k 88 45 0 1$'; Dedi '^k 88 45 0 0$'
           if ([F]::Where() -ne $durur -or [F]::Text() -cne 'aBca' -or [F]::Clicks -ne 1 -or [F]::Wheel -ne 120) { throw "Geçilmişken burada da oldu: $([F]::Where()) $durur '$([F]::Text())' $([F]::Clicks)" }
           De 'don 16384'
           Ol 'imleç geri geldi' { [F]::Where() -eq "$($w - 4),$([math]::Round(16384 / 65535 * ($h - 1)))" }
           # Acil dönüş: Ctrl+Alt+Esc
-          [void][F]::SetCursorPos($w - 5, 300); $satirlar.Clear(); Dayan; Var '^gir 1'
+          [void][F]::SetCursorPos($w - 5, 300); $satirlar.Clear(); Dayan; Dedi '^gir 1'
           foreach ($t in @(17, 29, 0), @(18, 56, 0), @(27, 1, 0), @(27, 1, 2), @(18, 56, 2), @(17, 29, 2)) { [F]::keybd_event($t[0], $t[1], $t[2], [IntPtr]::Zero); Start-Sleep -Milliseconds 30 }
-          Var '^cik$'
+          Dedi '^cik$'
           [F]::keybd_event(89, 21, 8, [IntPtr]::Zero); [F]::keybd_event(89, 21, 10, [IntPtr]::Zero)
           Ol 'klavye geri geldi' { [F]::Text() -ceq 'aBcay' }
           # Gardi kapanınca o da kapanır, geçilmişken de
-          [void][F]::SetCursorPos($w - 5, 300); $satirlar.Clear(); Dayan; Var '^gir 1'
+          [void][F]::SetCursorPos($w - 5, 300); $satirlar.Clear(); Dayan; Dedi '^gir 1'
           $g.StandardInput.Close(); if (-not $g.WaitForExit(3000)) { throw "Kumanda kapanmadı" }
           [F]::keybd_event(90, 44, 8, [IntPtr]::Zero); [F]::keybd_event(90, 44, 10, [IntPtr]::Zero)
           Ol 'kapanınca klavye burada' { [F]::Text() -ceq 'aBcayz' }
