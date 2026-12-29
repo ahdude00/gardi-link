@@ -694,7 +694,7 @@ std::optional<TransferId> Station::send(const Key& peer, const std::vector<fs::p
 {
     if (!m_store.find(peer))
         return std::nullopt;
-    const auto o = std::make_shared<Outgoing>(items, cargo);
+    const auto o = std::make_shared<Outgoing>(peer, items, cargo);
     if (skipped)
         *skipped = o->unreadable();
     if (o->entries().empty())

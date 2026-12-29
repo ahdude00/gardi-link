@@ -249,8 +249,9 @@ bool safePath(const std::string& path)
 
 // ---------------------------------------------------------------- Outgoing
 
-Outgoing::Outgoing(const std::vector<fs::path>& items, Cargo cargo)
+Outgoing::Outgoing(const Key& to, const std::vector<fs::path>& items, Cargo cargo)
 {
+    m_progress.peer = to;
     m_progress.id = randomArray<16>();
     m_progress.cargo = cargo;
     std::vector<std::string> used;

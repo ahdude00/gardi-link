@@ -327,6 +327,7 @@ static void files()
 #endif
     for (Pc* p : {&a, &b}) {
         const auto [info, x] = p->get([&] { return p->finished[0]; });
+        CHECK(info.peer == (p == &a ? b : a).station->store().own()); // iki yan da kiminle olduğunu bilir
         CHECK(x.how == Outcome::Ok && x.missedCount == 0 && x.saved == 204);
         CHECK(info.items == 2 && info.files == 204 && info.name == "Tatil");
     }

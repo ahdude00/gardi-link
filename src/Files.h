@@ -53,7 +53,7 @@ bool safePath(const std::string& path);
 class Outgoing {
 public:
     // Verilenleri tarar; bağlar (junction, sembolik bağ) izlenmez. Uzun sürebilir.
-    Outgoing(const std::vector<fs::path>& items, Cargo cargo);
+    Outgoing(const Key& to, const std::vector<fs::path>& items, Cargo cargo);
 
     const Progress& progress() const { return m_progress; }
     const std::vector<Entry>& entries() const { return m_entries; }
