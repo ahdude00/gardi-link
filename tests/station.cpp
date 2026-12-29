@@ -456,8 +456,9 @@ static void twins()
     std::this_thread::sleep_for(300ms);
     a.station.reset();
     CHECK(a.get([&] { return a.unlinked.empty(); }));
+    b.get([&] { b.links = 0; });
     a.open("arayan8", false, {});
-    CHECK(until([&] { return a.station->links().size() == 1; }));
+    CHECK(until([&] { return a.station->links().size() == 1 && b.get([&] { return b.links == 1; }); })); // öbür yan biraz sonra duyar
     a.get([&] { a.links = 0; });
     b.get([&] { b.links = 0; });
     Pc c("arayan8b", false);
