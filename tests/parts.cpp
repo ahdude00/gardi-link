@@ -1,6 +1,7 @@
 // Ağa çıkmayan parçalar: okuma, adres, yol denetimi, bulucu, kayıt
 #include "Files.h"
 #include "Finder.h"
+#include "Reach.h"
 #include "Store.h"
 #include "Test.h"
 
@@ -144,6 +145,45 @@ static void storing(const fs::path& dir)
     CHECK(fs::exists(dir / "kimlik.bozuk") && fs::exists(dir / "kimlik.bozuk2"));
 }
 
+static void reaching()
+{
+    // Satırlar: yazılan aynen okunur, bozuk olan hiçbir şey yaptırmaz
+    for (const char* good : {"gir 1 32768 96", "gir -1 0 144", "m -3 12", "b 1 1", "b 5 0", "t -120 0", "k 65 30 0 1", "cik", "don 65535"}) {
+        const auto a = readAct(good);
+        CHECK(a && write(*a) == good);
+    }
+    for (const char* bad : {"", " ", "m", "m 1", "m 1 2 3", "m 1  2", "m a 2", "m 1 2 ", "m 99999 0", "m -", "m - 1", "b 0 1", "b 6 1", "b 1 2", "k 256 1 0 1", "k 1 1 0", "gir 0 5 96", "gir 1 70000 96",
+                            "gir 1 5 0", "cik 1", "don -1", "don", "M 1 2", "mm 1 2", "m 0x1 2", "m 99999999999999999999 1"})
+        CHECK(!readAct(bad));
+    CHECK(write({Act::Move, 1000000, -1000000}) == "m 32767 -32768");
+
+    // Yan yana iki ekran, sağdaki kısa ve aşağıda
+    const Desk d({{0, 0, 1920, 1080}, {1920, 400, 3200, 1080}});
+    CHECK(d.beyond(1, 1919, 500) == 0 && d.beyond(1, 1925, 500) == 0); // öbür ekrana geçiyor
+    CHECK(d.beyond(1, 3205, 500) == 6 && d.beyond(-1, -4, 500) == 4 && d.beyond(-1, 5, 500) == 0);
+    CHECK(d.beyond(1, 1930, 100) == 11); // o yükseklikte yanında ekran yok
+    CHECK(d.beyond(-1, 1915, 500) == 0);
+    CHECK(d.corner(3199, 405) && d.corner(-5, 1075) && !d.corner(3199, 700));
+    CHECK(d.level(0) == 0 && d.level(1079) == 65535 && d.level(-50) == 0);
+    for (const int y : {0, 401, 700, 1079}) {
+        const Spot in = d.entrance(-1, d.level(y));
+        CHECK(in.x == 0 && in.y == y);
+    }
+    CHECK(d.entrance(1, 65535).x == 3199);
+    CHECK(d.entrance(1, 0).x == 3199 && d.entrance(1, 0).y == 400); // sağdaki ekran orada yok: başladığı yerden
+    const Spot n = d.nearest(5000, -20);
+    CHECK((n.x == 3199 && n.y == 400));
+    const Desk none;
+    CHECK(none.beyond(1, 5000, 5) == 0 && none.nearest(3, 4).x == 3 && none.level(5) >= 0);
+
+    Push p(40, 80);
+    CHECK(!p.add(500, 1000)); // çarpıp durdu
+    CHECK(!p.add(5, 2000));   // çok sonra: baştan
+    CHECK(!p.add(50, 2050));
+    CHECK(p.add(1, 2085));
+    CHECK(!p.add(100, 2086)); // geçince sıfırlanır
+}
+
 int main()
 {
     const fs::path dir = fs::temp_directory_path() / ("gardi-parts-" + hex(randomArray<6>()));
@@ -153,6 +193,7 @@ int main()
     cables();
     paths();
     finding();
+    reaching();
     storing(dir);
     fs::remove_all(dir);
     return finish("parts");

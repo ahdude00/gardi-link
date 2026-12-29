@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(gardi-link VERSION 0.2.0 LANGUAGES C CXX)
+project(gardi-link VERSION 0.3.0 LANGUAGES C CXX)
 
 # Gardi'ye submodule olarak eklenince yalnızca kütüphane derlenir
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -21,6 +21,9 @@ if(GARDI_LINK_KARSILAYICI)
     enable_language(RC)
 endif()
 find_package(Threads REQUIRED)
+if(WIN32)
+    set(yalniz_windows src/Child.cpp)
+endif()
 
 set(kaynaklar
     src/Bytes.h src/Protocol.h
@@ -33,12 +36,13 @@ set(kaynaklar
     src/Store.h src/Store.cpp
     src/Finder.h src/Finder.cpp
     src/Station.h src/Station.cpp
+    src/Reach.h src/Reach.cpp src/Child.h
     third_party/monocypher/monocypher.h third_party/monocypher/monocypher.c
     third_party/monocypher/monocypher-ed25519.h third_party/monocypher/monocypher-ed25519.c
 )
 
 function(gardi_kitaplik kitaplik)
-    add_library(${kitaplik} STATIC ${kaynaklar})
+    add_library(${kitaplik} STATIC ${kaynaklar} ${yalniz_windows})
     target_compile_features(${kitaplik} PUBLIC cxx_std_17)
     target_include_directories(${kitaplik} PUBLIC src PRIVATE third_party/monocypher)
     target_link_libraries(${kitaplik} PUBLIC Threads::Threads)
@@ -81,21 +85,30 @@ if(GARDI_LINK_ARAC)
     gardi_program(gardi-link)
 endif()
 if(GARDI_LINK_KARSILAYICI)
-    configure_file(apps/karsilayici/karsilayici.rc.in ${CMAKE_CURRENT_BINARY_DIR}/karsilayici.rc @ONLY)
-    add_executable(Karsilayici WIN32 apps/karsilayici/main.cpp apps/karsilayici/Guest.h apps/karsilayici/Guest.cpp ${CMAKE_CURRENT_BINARY_DIR}/karsilayici.rc)
+    set(program "Gardi Karsilayici")
+    configure_file(apps/program.rc.in ${CMAKE_CURRENT_BINARY_DIR}/karsilayici.rc @ONLY)
+    add_executable(Karsilayici WIN32 apps/karsilayici/main.cpp apps/karsilayici/Hands.h apps/karsilayici/Hands.cpp ${CMAKE_CURRENT_BINARY_DIR}/karsilayici.rc)
+    # Ana bilgisayarda Gardi'nin yanında durur; fareyi ve klavyeyi geçirme açılınca Gardi çalıştırır
+    set(program "Gardi Kumanda: fare ve klavye")
+    configure_file(apps/program.rc.in ${CMAKE_CURRENT_BINARY_DIR}/kumanda.rc @ONLY)
+    add_executable(GardiKumanda WIN32 apps/kumanda/main.cpp ${CMAKE_CURRENT_BINARY_DIR}/kumanda.rc)
     # Öbür bilgisayara tek başına taşınır: Gardi'nin içinden derlenirken de yanında DLL istememeli
     set(kitaplik gardi_link)
     if(MSVC AND NOT GARDI_LINK_ANA)
         set(kitaplik gardi_link_tek)
         gardi_kitaplik(${kitaplik})
-        set_target_properties(${kitaplik} Karsilayici PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        set_target_properties(${kitaplik} Karsilayici GardiKumanda PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     endif()
     gardi_program(Karsilayici ${kitaplik})
-    target_link_libraries(Karsilayici PRIVATE comctl32 shell32 ole32 uuid advapi32 user32 gdi32 version)
+    target_link_libraries(Karsilayici PRIVATE comctl32 shell32 ole32 uuid advapi32 user32 gdi32 version shcore)
+    gardi_program(GardiKumanda ${kitaplik})
+    target_link_libraries(GardiKumanda PRIVATE shell32 user32 shcore)
     if(MSVC)
         target_link_options(Karsilayici PRIVATE /MANIFEST:NO) # bizimki .rc'de
+        target_link_options(GardiKumanda PRIVATE /MANIFEST:NO)
     elseif(MINGW)
         target_link_options(Karsilayici PRIVATE -municode)
+        target_link_options(GardiKumanda PRIVATE -municode)
     endif()
 endif()
 

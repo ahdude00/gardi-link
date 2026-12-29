@@ -67,6 +67,14 @@ girişine ve çıkışına satır satır aktarır, ayrıca gelen dosyaları habe
 
 Pakette daha yeni bir `Karsilayici.exe` varsa çalışanın yerine geçer.
 
+## 7. Fare ve klavye
+
+`Input` mesajları, her biri `src/Reach.h`'de anlatılan bir satır. Yalnızca arayan yönetir; dinleyen ancak "geldiği kenardan geri
+çıktı" (`don`) diyebilir. Dinleyen `gir` duymadan hiçbir şey yapmaz, bozuk ya da sınır dışı satırı atlar, `cik` gelince ya da
+bağlantı kopunca basılı tuşları bırakır. Tuşun yeri (tarama kodu) gider, harfini öbür bilgisayarın klavye düzeni verir.
+
+Ana bilgisayarda tuşları dinleyen program ayrıdır (`apps/kumanda`): ağa çıkmaz, geçilmemişken hiçbir tuşu bildirmez.
+
 ## Neye karşı korur, neye karşı korumaz
 
 | | |
@@ -75,5 +83,5 @@ Pakette daha yeni bir `Karsilayici.exe` varsa çalışanın yerine geçer.
 | Eşleşirken araya giren | Kodu bilmiyorsa bir denemede bir kod tahmin edebilir. |
 | Sonradan araya giren | Kalıcı kimlikler sabitlendiği için iki tarafın yerine de geçemez. |
 | Aynı ağdaki yabancı | Eşleşme kapalıyken cevap alamaz. Kapının açık olduğunu bağlanmayı deneyerek anlayabilir. |
-| **Eşleşilmiş bilgisayar** | Dosya gönderebilir; hedef klasörün dışına yazamaz, var olanı ezemez. Gönderdiği dosyanın zararsız olduğunu kimse denetlemez. Dinleyende Misafir Gardi olarak program da çalıştırabilir. |
+| **Eşleşilmiş bilgisayar** | Dosya gönderebilir; hedef klasörün dışına yazamaz, var olanı ezemez. Gönderdiği dosyanın zararsız olduğunu kimse denetlemez. Dinleyende Misafir Gardi olarak program da çalıştırabilir, faresini ve klavyesini kullanabilir. |
 | **Bu bilgisayarda çalışan başka bir program** | Aynı kullanıcıyla çalışıyorsa kimliği okuyabilir; buna karşı koruma yok. |

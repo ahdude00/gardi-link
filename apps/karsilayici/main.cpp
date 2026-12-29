@@ -3,14 +3,15 @@
 // İlk açılışta kendini kullanıcının klasörüne kopyalar, yönetici onayıyla güvenlik duvarına yalnızca bu program, bu kapı ve
 // yalnızca aynı ağdaki bilgisayarlar için bir izin ekler, Windows ile başlar. "Kaldır" hepsini geri alır.
 //
-// Eşleştiği bilgisayardaki Gardi, kendi programını da yollar; Karşılayıcı onu açar ve ikisinin arasında haber taşır (Guest).
+// Eşleştiği bilgisayardaki Gardi, kendi programını da yollar; Karşılayıcı onu açar ve ikisinin arasında haber taşır
+// (Child). Fare ve klavye oradan buraya geçerse onları da burada o kullanır (Hands).
 //
 //   --sessiz              penceresiz başlar (Windows açılırken)
 //   --guncelle            Misafir Gardi'nin paketinden çıkan yeni sürüm: çalışanın yerine geçer
 //   --izin | --izin-sil   yönetici olarak: güvenlik duvarı kuralı
 //   --deneme <klasör>     hiçbir şey kurmadan o klasörle çalışır; kodu <klasör>\kod.txt'ye yazar (derleme sunucusu)
-#include "Guest.h"
-#include "Station.h"
+#include "Child.h"
+#include "Hands.h"
 
 #include <windows.h>
 #include <commctrl.h>
@@ -188,7 +189,8 @@ struct App {
     std::wstring news;
     std::deque<std::function<void()>> tasks; // pencerenin iş parçacığında yapılacaklar
 
-    Guest guest;
+    Child guest;
+    Hands hands;
     Key guestOf{};          // misafirin konuştuğu bilgisayar
     bool guestHere = false; // o bilgisayar bağlı
     ULONGLONG guestSince = 0;
@@ -252,7 +254,7 @@ void openGuest()
         return;
     app.guestSince = GetTickCount64();
     const Key peer = app.guestOf;
-    const bool ok = app.guest.start(dir / "Gardi.exe", [peer](const std::string& line) { app.station->note(peer, "gardi", bytesOf(line)); },
+    const bool ok = app.guest.start(dir / "Gardi.exe", L"--misafir", [peer](const std::string& line) { app.station->note(peer, "gardi", bytesOf(line)); },
                                     [] {
                                         onUi([] {
                                             app.guest.stop();
@@ -340,6 +342,7 @@ void startStation()
         });
     };
     e.unlinked = [](const Key& key, Failure) {
+        app.hands.drop(key);
         refresh();
         onUi([key] {
             if (app.guestOf != key)
@@ -360,6 +363,12 @@ void startStation()
                 if (app.guestHere && app.guestOf == key)
                     app.guest.send(line);
             });
+    };
+    e.input = [](const Key& key, const std::string& line) {
+        app.hands.act(key, line, [&key](const std::string& reply) {
+            if (Station* s = app.station.get()) // kapanırken gelmiş olabilir
+                s->input(key, reply);
+        });
     };
     e.progress = [](const Progress& p) {
         if (p.cargo == Cargo::Package)
@@ -421,7 +430,7 @@ void update()
         small_ = L"Kapım (47610) başka bir programda. Onu kapatıp beni yeniden aç.";
     } else if (!code.empty()) {
         big = wide(code.substr(0, 3) + " " + code.substr(3));
-        small_ = L"Ana bilgisayarda bu kodu yaz. Eşleşince oradaki Gardi bu bilgisayarda da çalışabilecek. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
+        small_ = L"Ana bilgisayarda bu kodu yaz. Eşleşince oradaki Gardi bu bilgisayarda da çalışabilecek, fareyi ve klavyeyi kullanabilecek. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
         button = L"Vazgeç";
     } else {
         folder = true;

@@ -1,9 +1,12 @@
-#include "Guest.h"
+#include "Child.h"
+
+#include <windows.h>
 
 #include <vector>
 
+namespace gardi {
 namespace {
-void close(HANDLE& h)
+void shut(HANDLE& h)
 {
     if (h)
         CloseHandle(h);
@@ -11,7 +14,7 @@ void close(HANDLE& h)
 }
 } // namespace
 
-bool Guest::start(const std::filesystem::path& exe, std::function<void(const std::string&)> onLine, std::function<void()> onGone)
+bool Child::start(const std::filesystem::path& exe, const std::wstring& arguments, std::function<void(const std::string&)> onLine, std::function<void()> onGone)
 {
     stop();
     m_stopping = false;
@@ -21,8 +24,8 @@ bool Guest::start(const std::filesystem::path& exe, std::function<void(const std
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
     HANDLE childIn = nullptr, childOut = nullptr, out = nullptr;
     if (!CreatePipe(&childIn, &m_in, &inherit, 0) || !CreatePipe(&out, &childOut, &inherit, 0)) {
-        close(childIn);
-        close(m_in);
+        shut(childIn);
+        shut(m_in);
         return false;
     }
     SetHandleInformation(m_in, HANDLE_FLAG_INHERIT, 0);
@@ -43,17 +46,17 @@ bool Guest::start(const std::filesystem::path& exe, std::function<void(const std
         && UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, pass, sizeof pass, nullptr, nullptr);
 
     PROCESS_INFORMATION pi{};
-    std::wstring line = L"\"" + exe.wstring() + L"\" --misafir";
+    std::wstring line = L"\"" + exe.wstring() + L"\" " + arguments;
     ok = ok
         && CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, nullptr,
                           exe.parent_path().c_str(), &si.StartupInfo, &pi);
     if (si.lpAttributeList)
         DeleteProcThreadAttributeList(si.lpAttributeList);
-    close(childIn);
-    close(childOut);
+    shut(childIn);
+    shut(childOut);
     if (!ok) {
-        close(m_in);
-        close(out);
+        shut(m_in);
+        shut(out);
         return false;
     }
     m_job = CreateJobObjectW(nullptr, nullptr); // biz çökersek de o kapanır
@@ -68,7 +71,7 @@ bool Guest::start(const std::filesystem::path& exe, std::function<void(const std
     return true;
 }
 
-void Guest::read(HANDLE out)
+void Child::read(void* out)
 {
     std::string buffer;
     char chunk[4096];
@@ -90,7 +93,7 @@ void Guest::read(HANDLE out)
         m_onGone();
 }
 
-bool Guest::send(const std::string& line)
+bool Child::send(const std::string& line)
 {
     if (line.size() > kMaxLine || line.find('\n') != std::string::npos)
         return false;
@@ -102,12 +105,12 @@ bool Guest::send(const std::string& line)
     return WriteFile(m_in, whole.data(), DWORD(whole.size()), &n, nullptr) && n == whole.size();
 }
 
-void Guest::stop()
+void Child::stop()
 {
     m_stopping = true;
     {
         const std::lock_guard<std::mutex> hold(m_lock);
-        close(m_in);
+        shut(m_in);
     }
     if (m_process) {
         if (WaitForSingleObject(m_process, 3000) != WAIT_OBJECT_0)
@@ -116,6 +119,8 @@ void Guest::stop()
     }
     if (m_reader.joinable())
         m_reader.join();
-    close(m_process);
-    close(m_job);
+    shut(m_process);
+    shut(m_job);
 }
+
+} // namespace gardi

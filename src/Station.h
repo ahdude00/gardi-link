@@ -39,6 +39,7 @@ public:
         std::function<void(const Progress&)> progress;
         std::function<void(const Progress&, const Outcome&)> finished;
         std::function<void(const Key&, const std::string&, const Bytes&)> note;
+        std::function<void(const Key&, const std::string&)> input; // fare ve klavye satırı; çok sık gelir
     };
 
     Station(Options options, Events events);
@@ -69,6 +70,7 @@ public:
     std::optional<TransferId> send(const Key& peer, const std::vector<fs::path>& items, Cargo cargo = Cargo::Files, std::vector<std::string>* skipped = nullptr);
     void cancel(const TransferId& id);
     bool note(const Key& peer, const std::string& title, const Bytes& body = {}); // bağlıysa
+    bool input(const Key& peer, const std::string& line);
 
 private:
     struct Link;

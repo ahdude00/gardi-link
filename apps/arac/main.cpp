@@ -4,6 +4,7 @@
 //   gardi-link esles <adres[:kapı]> <kod> bulmadan, adresle
 //   gardi-link gonder <dosya ya da klasör>...  eşleşilen bilgisayara gönderir, bitince çıkar
 //   gardi-link paket <surum-... klasörü> Misafir Gardi'yi gönderir (Gardi bunu kendisi yapar)
+//   gardi-link el <satır>...            öbüründe fareyi ve klavyeyi kullanır (Reach.h); "bekle <ms>" de olur
 //   gardi-link bekle                      bağlı kalır, gelen dosyaları alır, olanları yazar
 //   gardi-link dinle                      Karşılayıcı'nın yaptığını konsolda yapar
 //   gardi-link liste | unut <numara>
@@ -173,6 +174,7 @@ Station::Events eventsFor(State& s)
         s.finished.emplace_back(p.id, o);
         s.wake.notify_all();
     };
+    e.input = [](const Key&, const std::string& line) { say("Cevap: %s", line.c_str()); };
     e.note = [](const Key&, const std::string& title, const Bytes& b) { say("Haber: %s %s", title.c_str(), std::string(b.begin(), b.end()).c_str()); };
     return e;
 }
@@ -255,7 +257,7 @@ int run(Args args)
                 station.openPairing();
         }
     }
-    if (command != "ara" && command != "esles" && command != "gonder" && command != "paket" && command != "bekle")
+    if (command != "ara" && command != "esles" && command != "gonder" && command != "paket" && command != "el" && command != "bekle")
         return usage();
 
     Station station(o, eventsFor(s));
@@ -326,6 +328,19 @@ int run(Args args)
     if (peers.empty()) {
         say("Önce eşleşin: gardi-link ara");
         return 1;
+    }
+    if (command == "el") {
+        if (!s.wait(20s, [&] { return !station.links().empty(); }))
+            return 1;
+        while (args.at < args.all.size()) {
+            const std::string line = args.next();
+            if (line.rfind("bekle ", 0) == 0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(line.c_str() + 6)));
+            else if (!station.input(station.links().empty() ? Key{} : station.links()[0].key, line))
+                return 1;
+        }
+        std::this_thread::sleep_for(300ms); // cevap
+        return 0;
     }
     if (command == "bekle") {
         say("Bekliyorum. Gelenler: %s\nÇıkmak için Ctrl+C.", utf8(incoming).c_str());

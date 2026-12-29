@@ -95,6 +95,81 @@ jobs:
           $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $r = New-Object Drawing.Bitmap $s.Width, $s.Height
           [Drawing.Graphics]::FromImage($r).CopyFromScreen(0, 0, 0, 0, $r.Size); $r.Save("$d\ekran.png")
           Stop-Process $k
+      - name: Fare ve klavye
+        timeout-minutes: 3
+        run: |
+          Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Drawing.Primitives, System.Windows.Forms.Primitives, System.ComponentModel.Primitives, System.Collections -TypeDefinition @'
+          using System; using System.Runtime.InteropServices; using System.Threading; using System.Windows.Forms;
+          public static class F {
+            [StructLayout(LayoutKind.Sequential)] public struct P { public int x, y; }
+            [DllImport("user32.dll")] public static extern bool GetCursorPos(out P p);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+            [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr c);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
+            [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint f, IntPtr e);
+            [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+            public static string Where() { P p; GetCursorPos(out p); return p.x + "," + p.y; }
+            public static TextBox Box; public static int Clicks, Wheel;
+            public static void Open() { // yazılanı ve tıklananı gösteren bir pencere
+              var ready = new ManualResetEvent(false);
+              var t = new Thread(() => { var f = new Form { TopMost = true, WindowState = FormWindowState.Maximized }; Box = new TextBox { Multiline = true, Dock = DockStyle.Fill };
+                Box.MouseDown += (s, e) => Clicks++; Box.MouseWheel += (s, e) => Wheel += e.Delta; f.Controls.Add(Box); f.Shown += (s, e) => { SetForegroundWindow(f.Handle); f.Activate(); Box.Focus(); ready.Set(); }; Application.Run(f); });
+              t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); ready.WaitOne(10000); }
+            public static string Text() { return (string)Box.Invoke(new Func<string>(() => Box.Text)); }
+          }
+          '@
+          [void][F]::SetProcessDpiAwarenessContext([IntPtr]-4)
+          $w = [F]::GetSystemMetrics(0); $h = [F]::GetSystemMetrics(1); "ekran: $w x $h"
+          function Ol($ne, $is) { for ($i = 0; $i -lt 50; $i++) { if (& $is) { "tamam: $ne"; return }; Start-Sleep -Milliseconds 100 }; throw "Olmadı: $ne ($([F]::Where()), '$([F]::Text())', tik $([F]::Clicks), tekerlek $([F]::Wheel))" }
+          [F]::Open(); Start-Sleep 1
+
+          # 1) Öbür bilgisayar: Karşılayıcı söyleneni yapıyor
+          $d = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\el"; $arac = "build\Release\gardi-link.exe"
+          $k = Start-Process build\Release\Karsilayici.exe '--deneme', "`"$d\k`"" -PassThru
+          for ($i = 0; $i -lt 100 -and -not (Test-Path "$d\k\kod.txt"); $i++) { Start-Sleep -Milliseconds 100 }
+          & $arac --veri "$d\a" esles 127.0.0.1 (Get-Content "$d\k\kod.txt"); if ($LASTEXITCODE) { throw "Eşleşemedi" }
+          & $arac --veri "$d\a" el 'gir 1 32768 96' 'bekle 100' 'm 100 -50' 'm 7 3' 'bekle 100' 'b 1 1' 'b 1 0' 't 120 0' 'k 65 30 0 1' 'k 65 30 0 0' 'k 160 42 0 1' 'k 66 48 0 1' 'k 66 48 0 0' 'k 160 42 0 0' 'k 67 46 0 1' 'bekle 200'
+          $orta = [math]::Round(32768 / 65535 * ($h - 1))
+          Ol 'imleç yerinde' { [F]::Where() -eq "107,$($orta - 47)" }
+          Ol 'yazı' { [F]::Text() -ceq 'aBc' }
+          Ol 'tıklama ve tekerlek' { [F]::Clicks -eq 1 -and [F]::Wheel -eq 120 }
+          $c = & $arac --veri "$d\a" el 'gir 1 32768 96' 'bekle 300' 'm 50 0' 'm -80 0' 'bekle 30' 'm 5 5'; $c
+          if (-not ($c -match '^Cevap: don \d+$')) { throw "Kenardan geri çıkmadı" }
+          Stop-Process $k
+
+          # 2) Ana bilgisayar: Kumanda kenara dayanınca geçiyor, geçilmişken burada hiçbir şey olmuyor
+          $b = [Diagnostics.ProcessStartInfo]::new("$PWD\build\Release\GardiKumanda.exe"); $b.UseShellExecute = $false; $b.RedirectStandardInput = $true; $b.RedirectStandardOutput = $true
+          $g = [Diagnostics.Process]::Start($b)
+          $satirlar = [Collections.Generic.List[string]]::new(); $okunan = $g.StandardOutput.ReadLineAsync()
+          function Oku { while ($script:okunan.Wait(150)) { if ($null -eq $script:okunan.Result) { break }; $satirlar.Add($script:okunan.Result); $script:okunan = $g.StandardOutput.ReadLineAsync() } }
+          function De($s) { $g.StandardInput.WriteLine($s); $g.StandardInput.Flush(); Start-Sleep -Milliseconds 150 }
+          function Var($s) { Oku; if (-not ($satirlar -match $s)) { throw "Kumanda '$s' demedi: $($satirlar -join ' | ')" }; "tamam: $s"; }
+          function Dayan { for ($i = 0; $i -lt 15; $i++) { [F]::mouse_event(1, 12, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 15 } }
+          Var '^hazir$'
+          [void][F]::SetCursorPos($w - 5, 300); Dayan; [F]::keybd_event(65, 30, 8, [IntPtr]::Zero); [F]::keybd_event(65, 30, 10, [IntPtr]::Zero); Oku
+          if ($satirlar.Count -ne 1) { throw "Kimse yokken geçti ya da tuşu söyledi: $($satirlar -join ' | ')" }
+          Ol 'geçmemişken tuş burada' { [F]::Text() -ceq 'aBca' }
+          De 'yan 0 1'
+          [void][F]::SetCursorPos($w - 5, 300); Dayan; Var "^gir 1 $([math]::Round(300 / ($h - 1) * 65535)) \d+$"
+          Start-Sleep -Milliseconds 200; $durur = [F]::Where(); $satirlar.Clear()
+          [F]::mouse_event(1, 9, -4, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100; [F]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [F]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); [F]::mouse_event(0x800, 0, 0, -120, [IntPtr]::Zero)
+          [F]::keybd_event(88, 45, 8, [IntPtr]::Zero); [F]::keybd_event(88, 45, 10, [IntPtr]::Zero)
+          Var '^m \d+ -\d+$'; Var '^b 1 1$'; Var '^b 1 0$'; Var '^t -120 0$'; Var '^k 88 45 0 1$'; Var '^k 88 45 0 0$'
+          if ([F]::Where() -ne $durur -or [F]::Text() -cne 'aBca' -or [F]::Clicks -ne 1 -or [F]::Wheel -ne 120) { throw "Geçilmişken burada da oldu: $([F]::Where()) $durur '$([F]::Text())' $([F]::Clicks)" }
+          De 'don 16384'
+          Ol 'imleç geri geldi' { [F]::Where() -eq "$($w - 4),$([math]::Round(16384 / 65535 * ($h - 1)))" }
+          # Acil dönüş: Ctrl+Alt+Esc
+          [void][F]::SetCursorPos($w - 5, 300); $satirlar.Clear(); Dayan; Var '^gir 1'
+          foreach ($t in @(17, 29, 0), @(18, 56, 0), @(27, 1, 0), @(27, 1, 2), @(18, 56, 2), @(17, 29, 2)) { [F]::keybd_event($t[0], $t[1], $t[2], [IntPtr]::Zero); Start-Sleep -Milliseconds 30 }
+          Var '^cik$'
+          [F]::keybd_event(89, 21, 8, [IntPtr]::Zero); [F]::keybd_event(89, 21, 10, [IntPtr]::Zero)
+          Ol 'klavye geri geldi' { [F]::Text() -ceq 'aBcay' }
+          # Gardi kapanınca o da kapanır, geçilmişken de
+          [void][F]::SetCursorPos($w - 5, 300); $satirlar.Clear(); Dayan; Var '^gir 1'
+          $g.StandardInput.Close(); if (-not $g.WaitForExit(3000)) { throw "Kumanda kapanmadı" }
+          [F]::keybd_event(90, 44, 8, [IntPtr]::Zero); [F]::keybd_event(90, 44, 10, [IntPtr]::Zero)
+          Ol 'kapanınca klavye burada' { [F]::Text() -ceq 'aBcayz' }
       - name: Yenilemeyi denemek için ilk sürüm (0.1.0)
         run: |
           git fetch -q --depth 1 origin 4875e52cd76ea454ec7607d2693e9e4ef8637eef; if ($LASTEXITCODE) { throw "Eski sürüm alınamadı" }
@@ -174,4 +249,5 @@ jobs:
           name: gardi-link-windows
           path: |
             build/Release/Karsilayici.exe
+            build/Release/GardiKumanda.exe
             build/Release/gardi-link.exe

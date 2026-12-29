@@ -546,6 +546,11 @@ void Station::onMessage(Link& link, Msg type, Reader& r)
             tell(m_events.note, link.key, title, r.rest());
         break;
     }
+    case Msg::Input: {
+        const Bytes line = r.rest();
+        tell(m_events.input, link.key, std::string(line.begin(), line.end()));
+        break;
+    }
     case Msg::Want:
     case Msg::Done:
     case Msg::Cancel: {
@@ -716,6 +721,16 @@ bool Station::note(const Key& peer, const std::string& title, const Bytes& body)
         link = linkOf(peer);
     }
     return link && link->channel->send(Msg::Note, Writer().text(title).raw(body).out);
+}
+
+bool Station::input(const Key& peer, const std::string& line)
+{
+    std::shared_ptr<Link> link;
+    {
+        const std::lock_guard<std::mutex> hold(m_lock);
+        link = linkOf(peer);
+    }
+    return link && link->channel->send(Msg::Input, Bytes(line.begin(), line.end()));
 }
 
 } // namespace gardi
