@@ -17,6 +17,7 @@
 #include "Child.h"
 #include "Clip.h"
 #include "Hands.h"
+#include "Monitor.h"
 #include "Sync.h"
 
 #include <windows.h>
@@ -264,6 +265,7 @@ struct App {
     std::unique_ptr<Clip> clip;
     std::unique_ptr<SyncHost> sync;
     std::atomic<Station*> wired{nullptr}; // station kurulup bitince; eşitleme bunu bekler
+    std::optional<std::pair<Key, Act>> monitor; // o bilgisayarla aynı monitördeyiz, geri vereceğimiz giriş; lock altında
     Key guestOf{};          // misafirin konuştuğu bilgisayar
     bool guestHere = false; // o bilgisayar bağlı
     ULONGLONG guestSince = 0;
@@ -286,6 +288,25 @@ void tellNews(const std::wstring& s)
         app.news = s;
     }
     refresh();
+}
+
+// ---------------------------------------------------------------- aynı monitör
+
+// Ana bilgisayar dönüyor ya da kablo çıktı: monitör ona geri verilir. Onun kendi isteğini monitör duymayabilir, çünkü şu an
+// bizi gösteriyor.
+void giveMonitorBack(const Key& to)
+{
+    Act a;
+    {
+        const std::lock_guard<std::mutex> hold(app.lock);
+        if (!app.monitor || app.monitor->first != to)
+            return;
+        a = app.monitor->second;
+        app.monitor.reset();
+    }
+    onUi([a] { // DDC yavaştır: pencereyi de fareyi de bekletmesin
+        app.sends.push_back(std::async(std::launch::async, [a] { monitor::showOn({a.b, a.c}, a.a); }));
+    });
 }
 
 // ---------------------------------------------------------------- ana bilgisayara gönderme
@@ -563,6 +584,7 @@ void startStation()
     };
     e.unlinked = [](const Key& key, Failure) {
         app.hands.drop(key);
+        giveMonitorBack(key);
         app.sync->unlinked(key);
         refresh();
         onUi([key] {
@@ -595,6 +617,13 @@ void startStation()
                 return s && s->clip(key, all, cancel);
             });
             return;
+        }
+        if (const auto a = readAct(line); a && a->what == Act::Monitor) {
+            const std::lock_guard<std::mutex> hold(app.lock);
+            app.monitor = std::make_pair(key, *a);
+            return;
+        } else if (a && a->what == Act::Leave) {
+            giveMonitorBack(key);
         }
         app.hands.act(key, line, [&key](const std::string& reply) {
             if (Station* s = app.station.get()) // kapanırken gelmiş olabilir

@@ -274,6 +274,16 @@ void remote(const fs::path& greeter, const fs::path& dir)
     tell("gir -2 65535 " + std::to_string(dpi)); // ana bilgisayarın üstünden: buranın altından girer
     CHECK(until([] { return cursor().x == GetSystemMetrics(SM_CXSCREEN) - 1 && cursor().y == GetSystemMetrics(SM_CYSCREEN) - 1; }));
     tell("cik");
+    tell("gir 0 0 " + std::to_string(dpi)); // aynı monitör: ortadan girer, kenardan çıkmaz
+    CHECK(until([] { return std::abs(cursor().x - GetSystemMetrics(SM_CXSCREEN) / 2) < 2; }));
+    for (int i = 0; i < 20; ++i)
+        tell("m -300 0");
+    Sleep(300);
+    {
+        const std::lock_guard<std::mutex> hold(lock);
+        CHECK(replies.size() == 2);
+    }
+    tell("cik");
     tell(enter);
     tell("m 100 0");
     tell("b 1 1");
@@ -395,6 +405,35 @@ void local(const fs::path& helm)
     }
     c.send("don 0");
     CHECK(until([&] { return cursor().x == w / 2 && cursor().y == 3; }));
+
+    // Aynı monitör: kısayol götürür, aynısı geri getirir; kenarı yoktur
+    const auto shortcut = [] { press(VK_CONTROL, true), press(VK_MENU, true), tap(VK_RETURN), press(VK_MENU, false), press(VK_CONTROL, false); };
+    const std::string unshared = typed();
+    forget();
+    c.send("yerler");
+    c.send("ortak 5");
+    SetCursorPos(w / 2, 300);
+    Sleep(200);
+    lean(1, 300); // kenarda kimse yok
+    CHECK(count(Act::Enter) == 0);
+    SetCursorPos(w / 2, 300);
+    shortcut();
+    CHECK(until([&] { return said("kim 5") && said("gir 0 32768 " + std::to_string(GetDpiForSystem())); }));
+    tap('Q');
+    CHECK(until([&] { return said("k 81 16 0 1"); }));
+    CHECK(count(Act::Leave) == 0);
+    shortcut();
+    CHECK(until([&] { return count(Act::Leave) == 1; }));
+    print("ayni monitor");
+    CHECK(std::abs(cursor().x - w / 2) < 3 && std::abs(cursor().y - 300) < 3 && typed() == unshared); // ne q ne satır sonu burada göründü
+    c.send("ortak -1");
+    Sleep(100);
+    forget();
+    press(VK_CONTROL, true), press(VK_MENU, true), press(VK_MENU, false), press(VK_CONTROL, false);
+    CHECK(count(Act::Enter) == 0);
+    c.send("yerler 0" + box(right) + " 7" + box(up));
+    SetForegroundWindow(edit);
+    Sleep(100);
 
     // Acil dönüş
     forget();

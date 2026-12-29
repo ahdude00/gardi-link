@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(gardi-link VERSION 0.7.0 LANGUAGES C CXX)
+project(gardi-link VERSION 0.8.0 LANGUAGES C CXX)
 
 # Gardi'ye submodule olarak eklenince yalnızca kütüphane derlenir
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -22,7 +22,7 @@ if(GARDI_LINK_KARSILAYICI)
 endif()
 find_package(Threads REQUIRED)
 if(WIN32)
-    set(yalniz_windows src/Child.cpp src/Clip.cpp)
+    set(yalniz_windows src/Child.cpp src/Clip.cpp src/Monitor.cpp)
 endif()
 
 set(kaynaklar
@@ -41,6 +41,7 @@ set(kaynaklar
     src/Station.h src/Station.cpp
     src/Reach.h src/Reach.cpp src/Child.h
     src/Clip.h src/ClipData.cpp
+    src/Monitor.h src/MonitorData.cpp
     third_party/monocypher/monocypher.h third_party/monocypher/monocypher.c
     third_party/monocypher/monocypher-ed25519.h third_party/monocypher/monocypher-ed25519.c
 )
@@ -54,7 +55,7 @@ function(gardi_kitaplik kitaplik)
     set_target_properties(${kitaplik} PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
     if(WIN32)
         target_compile_definitions(${kitaplik} PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
-        target_link_libraries(${kitaplik} PUBLIC ws2_32 iphlpapi bcrypt crypt32 user32)
+        target_link_libraries(${kitaplik} PUBLIC ws2_32 iphlpapi bcrypt crypt32 user32 dxva2)
     endif()
     if(MSVC)
         target_compile_options(${kitaplik} PRIVATE /utf-8 /W3)

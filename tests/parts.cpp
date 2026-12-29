@@ -2,6 +2,7 @@
 #include "Clip.h"
 #include "Files.h"
 #include "Finder.h"
+#include "Monitor.h"
 #include "Reach.h"
 #include "Store.h"
 #include "Test.h"
@@ -150,11 +151,11 @@ static void storing(const fs::path& dir)
 static void reaching()
 {
     // Satırlar: yazılan aynen okunur, bozuk olan hiçbir şey yaptırmaz
-    for (const char* good : {"gir 1 32768 96", "gir -1 0 144", "m -3 12", "b 1 1", "b 5 0", "t -120 0", "k 65 30 0 1", "cik", "don 65535", "gir -2 9 96", "gir 2 0 96", "ekran 1920 1080 144", "kim 3", "pano"}) {
+    for (const char* good : {"gir 1 32768 96", "gir -1 0 144", "m -3 12", "b 1 1", "b 5 0", "t -120 0", "k 65 30 0 1", "cik", "don 65535", "gir -2 9 96", "gir 2 0 96", "ekran 1920 1080 144", "kim 3", "pano", "gir 0 32768 96", "monitor 17 7885 23423"}) {
         const auto a = readAct(good);
         CHECK(a && write(*a) == good);
     }
-    for (const char* bad : {"", " ", "m", "m 1", "m 1 2 3", "m 1  2", "m a 2", "m 1 2 ", "m 99999 0", "m -", "m - 1", "b 0 1", "b 6 1", "b 1 2", "k 256 1 0 1", "k 1 1 0", "gir 0 5 96", "gir 3 5 96", "ekran 0 5 96", "ekran 1920 1080", "kim -1", "gir 1 70000 96",
+    for (const char* bad : {"", " ", "m", "m 1", "m 1 2 3", "m 1  2", "m a 2", "m 1 2 ", "m 99999 0", "m -", "m - 1", "b 0 1", "b 6 1", "b 1 2", "k 256 1 0 1", "k 1 1 0", "monitor 0 1 1", "monitor 17 1", "gir 3 5 96", "ekran 0 5 96", "ekran 1920 1080", "kim -1", "gir 1 70000 96",
                             "gir 1 5 0", "cik 1", "don -1", "don", "M 1 2", "mm 1 2", "m 0x1 2", "m 99999999999999999999 1"})
         CHECK(!readAct(bad));
     CHECK(write({Act::Move, 1000000, -1000000}) == "m 32767 -32768");
@@ -178,6 +179,7 @@ static void reaching()
     const Desk none;
     CHECK(none.beyond(1, 5000, 5) == 0 && none.nearest(3, 4).x == 3 && none.level(1, {0, 5}) >= 0);
 
+    CHECK(d.entrance(0, 5).x == 1600 && d.entrance(0, 5).y == 540); // aynı monitör: ortadan
     // Üst ve alt
     CHECK(d.beyond(-2, 500, -7) == 7 && d.beyond(-2, 2500, 390) == 10 && d.beyond(2, 500, 1085) == 6 && d.beyond(2, 500, 1079) == 0);
     CHECK(d.entrance(-2, 0).x == 0 && d.entrance(-2, 0).y == 0 && d.entrance(2, 65535).x == 3199 && d.entrance(2, 65535).y == 1079);
@@ -256,6 +258,29 @@ static void clipping()
     CHECK(unpackClip(packClip({{ClipPart::Kind(77), text}, {ClipPart::Text, text}}))->size() == 1); // tanımadığını atlar
 }
 
+static void monitors()
+{
+    using namespace monitor;
+    using V = std::vector<int>;
+    CHECK((readInputs("(prot(monitor)type(LCD)model(U2720Q)cmds(01 02 03 07 0C E3 F3)vcp(02 04 05 08 10 12 14(04 05 06 08 09 0B) 16 18 1A 52 60(0F 11 12 ) AA(01 02 04 ) AC DC(00 02))mccs_ver(2.1))") == V{0x0F, 0x11, 0x12}));
+    CHECK((readInputs("(vcp(1012146001DC)mswhql(1))") == V{}));
+    CHECK((readInputs("(VCP(0204056 0(1112 1b)62))") == V{}));      // bozuk: 6 ile 0 ayrı
+    CHECK((readInputs("(vcp(02040560(0F1112)62)") == V{0x0F, 0x11, 0x12})); // boşluksuz
+    CHECK((readInputs("vcp(14(60 11) 60(11 11 00 0f") == V{0x11, 0x0F})); // yarım, yinelenen, sıfır
+    for (const char* none : {"", "vcp(", "vcp()", "(type(LCD))", "vcp(60)", "vcp(60())", "))((", "vcp(60(zz))"})
+        CHECK(readInputs(none).empty());
+    CHECK(inputName(0x11) == "HDMI 1" && inputName(0x0F) == "DisplayPort 1" && inputName(77) == "Giriş 77");
+    const auto b = readBrand("//?/DISPLAY#GSM5B7F#5&1a2b3c&0&UID4353#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}");
+    CHECK(b && b->model == 0x5B7F && b->maker == (7 * 32 + 19) * 32 + 13);
+    for (const char* bad : {"", "DISPLAY#", "DISPLAY#gsm5B7F#", "DISPLAY#GSM5B7", "DISPLAY#GSMZZZZ#"})
+        CHECK(!readBrand(bad));
+#ifdef _WIN32
+    for (const Info& i : list()) // sunucuda DDC bilen monitör yoktur; yalnızca çökmesin
+        std::printf("monitör: %s %s, giriş %d, %zu giriş\n", i.name.c_str(), i.id.c_str(), i.now.value_or(-1), i.inputs.size());
+    CHECK(!show("olmayan", 0x11));
+#endif
+}
+
 int main()
 {
     const fs::path dir = fs::temp_directory_path() / ("gardi-parts-" + hex(randomArray<6>()));
@@ -267,6 +292,7 @@ int main()
     finding();
     reaching();
     clipping();
+    monitors();
     storing(dir);
     fs::remove_all(dir);
     return finish("parts");

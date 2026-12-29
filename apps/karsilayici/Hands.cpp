@@ -121,6 +121,7 @@ void Hands::enter(const Act& a)
     m_push.reset();
     if (DWORD old = 0; !GetSystemMetrics(SM_MOUSEPRESENT) && setMouseKeys(MKF_AVAILABLE | MKF_MOUSEKEYSON | MKF_REPLACENUMBERS, &old))
         m_mouseKeys = old;
+    SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED); // ekranı kapanmışsa açılsın
     put();
 }
 
@@ -149,7 +150,7 @@ bool Hands::move(const Act& a)
     GetDpiForMonitor(MonitorFromPoint({m_put.x, m_put.y}, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &dpi, &same);
     const double k = std::clamp(dpi / m_dpi, .25, 4.0); // iki ekranda da el aynı hızda gider
     const double x = m_x + a.a * k, y = m_y + a.b * k;
-    const double out = m_desk.beyond(m_side, x, y);
+    const double out = m_side ? m_desk.beyond(m_side, x, y) : 0;
     const Spot in = m_desk.nearest(x, y);
     m_x = std::abs(x - in.x) < 1 ? x : in.x; // küsuratı kalsın, dışarısı kalmasın
     m_y = std::abs(y - in.y) < 1 ? y : in.y;

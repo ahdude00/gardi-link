@@ -24,11 +24,13 @@ Qt'siz, saf C++17. Gardi bunu submodule olarak alır; ayrıca kurulması gereken
   açılınca çalışır). `Ctrl+Alt+Esc` her durumda geri getirir. Yönetici pencerelerine ve Windows'un izin ekranına uzanamaz.
 - **Pano:** Kopyalanan metin ve resim fareyle birlikte geçer, yalnızca geçilen bilgisayara. Parola yöneticilerinin gizli
   işaretlediği gitmez; kopyalanan dosyalar daha geçmiyor.
+- **Aynı monitör:** İki bilgisayar aynı monitöre bağlıysa `Ctrl+Alt+Enter` monitörün girişini, fareyi ve klavyeyi birlikte
+  geçirir (DDC/CI). Monitörün bunu desteklemesi ve ayarlarında açık olması gerekir.
 - **Birden çok bilgisayar:** Ana bilgisayar istediği kadarıyla eşleşir.
 
 ## Daha olmayanlar
 
-Monitör girişi değiştirme, yönetici pencereleri, uzak ekran.
+Yönetici pencereleri, uzak ekran.
 
 Gönderen program kapanırsa yarım kalan gönderme unutulur; yeniden gönderilince baştan başlar.
 

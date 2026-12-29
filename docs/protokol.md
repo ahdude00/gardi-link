@@ -78,6 +78,10 @@ bağlantı kopunca basılı tuşları bırakır. Tuşun yeri (tarama kodu) gider
 
 Ana bilgisayarda tuşları dinleyen program ayrıdır (`apps/kumanda`): ağa çıkmaz, geçilmemişken hiçbir tuşu bildirmez.
 
+İki bilgisayar aynı monitördeyse kenar yoktur: `gir 0` ortadan girer, dinleyen `don` demez. Arayan `monitor` satırıyla kendi
+girişini söyler; `cik` gelince ya da bağlantı kopunca dinleyen de monitörü oraya verir, çünkü çoğu monitör yalnızca o an gösterdiği
+bilgisayarın sözünü dinler.
+
 ## 8. Pano
 
 `Clip` mesajları: bütünün boyu, bu parçanın yeri, içerik; en çok 64 MB. Arayan geçerken (`gir`) kendi panosunu yollar, dönünce

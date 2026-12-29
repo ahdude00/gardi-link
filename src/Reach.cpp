@@ -31,6 +31,7 @@ constexpr Shape kShapes[] = {
     {Act::Screen, "ekran", 3, {1, 1, 48}, {65535, 65535, 960}},
     {Act::Who, "kim", 1, {0}, {255}},
     {Act::Clip, "pano", 0, {}, {}},
+    {Act::Monitor, "monitor", 3, {1, 0, 0}, {255, 65535, 65535}},
 };
 
 } // namespace
@@ -60,7 +61,7 @@ std::optional<Act> readAct(const std::string& line)
             if (*to[i] < s.low[i] || *to[i] > s.high[i])
                 return std::nullopt;
         }
-        if (at != line.size() || (s.what == Act::Enter && act.a == 0))
+        if (at != line.size())
             return std::nullopt;
         return act;
     }
@@ -141,6 +142,8 @@ int Desk::level(int side, Spot at) const { return upright(side) ? part(at.y, m_a
 
 Spot Desk::entrance(int side, int level) const
 {
+    if (side == 0)
+        return nearest((m_all.l + m_all.r) / 2.0, (m_all.t + m_all.b) / 2.0);
     if (upright(side))
         return nearest(side > 0 ? m_all.r - 1 : m_all.l, whole(level, m_all.t, m_all.b));
     return nearest(whole(level, m_all.l, m_all.r), side > 0 ? m_all.b - 1 : m_all.t);

@@ -3,6 +3,7 @@
 // (Reach.h), geçilmemişken tuşları hiç söylemez.
 //
 //   Gardi -> buraya   yerler [<numara> <sol> <üst> <sağ> <alt>]...   bağlı bilgisayarların ekranları, bununkinin çevresinde
+//                     ortak <numara|-1>         aynı monitörü paylaşan bilgisayar: Ctrl+Alt+Enter ona geçirir ve geri getirir
 //                     don <yer>                 öbüründen geri çıktı
 //                     birak                     bağlantı koptu: hemen dön
 //   buradan -> Gardi  hazir, sonra Reach.h'deki satırlar
@@ -30,8 +31,8 @@ using namespace gardi;
 
 namespace {
 
-constexpr UINT kLine = WM_APP + 1, kGo = WM_APP + 2, kBack = WM_APP + 3;
-constexpr int kCover = 32;
+constexpr UINT kLine = WM_APP + 1, kGo = WM_APP + 2, kBack = WM_APP + 3, kSwitch = WM_APP + 4;
+constexpr int kCover = 32, kEnter = 0x1C; // tarama kodu
 
 struct Out { // Gardi'ye söylenecekler; hook hiç beklemez
     std::mutex lock;
@@ -48,6 +49,7 @@ struct App { // hepsi ana iş parçacığında
     std::map<int, Box> others; // numarasıyla
     bool away = false;
     int side = 1, who = 0;
+    int shared = -1; // aynı monitördeki
     Spot exit;     // çıktığı yer
     POINT base{};  // geçilmişken imlecin gerçekte durduğu yer
     Push push{40, 80};
@@ -102,7 +104,8 @@ void leave(int side, int who, int level)
     GetCursorPos(&app.base);
     app.exit = {app.base.x, app.base.y};
     app.sentButtons.clear();
-    app.sentKeys.clear();
+    for (auto it = app.sentKeys.begin(); it != app.sentKeys.end();) // kısayolun hâlâ basılı Enter'ı kalır
+        it = *it == kEnter ? std::next(it) : app.sentKeys.erase(it);
     UINT dpi = 96, same = 96;
     GetDpiForMonitor(MonitorFromPoint(app.base, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &dpi, &same);
     say({Act::Who, who});
@@ -217,11 +220,17 @@ LRESULT CALLBACK onKey(int code, WPARAM w, LPARAM l)
     if (e.scanCode > 255) // AltGr'nin yanında Windows'un kendi eklediği Ctrl; öbür bilgisayar da kendi ekler
         return app.away ? 1 : CallNextHookEx(nullptr, code, w, l);
     const int what = int(e.scanCode ? e.scanCode : 512 + e.vkCode) + (extended ? 256 : 0);
+    const auto held = [](int scan) { return app.sentKeys.count(scan) || app.sentKeys.count(scan + 256) || app.hereKeys.count(scan) || app.hereKeys.count(scan + 256); };
+    if (down && e.vkCode == VK_RETURN && !extended && app.shared >= 0 && held(0x1D) && held(0x38)) {
+        if (!app.sentKeys.count(what)) // basılı tutulunca bir kez
+            PostThreadMessageW(app.thread, kSwitch, 0, 0);
+        app.sentKeys.insert(what); // bırakılması da burada görünmez
+        return 1;
+    }
     if (passes(app.hereKeys, app.sentKeys, what, down))
         return CallNextHookEx(nullptr, code, w, l);
     if (!app.away)
         return 1;
-    const auto held = [](int scan) { return app.sentKeys.count(scan) || app.sentKeys.count(scan + 256) || app.hereKeys.count(scan) || app.hereKeys.count(scan + 256); };
     if (down && e.vkCode == VK_ESCAPE && held(0x1D) && held(0x38)) {
         PostThreadMessageW(app.thread, kBack, 0, 0);
         return 1;
@@ -270,12 +279,18 @@ void obey(const std::string& line)
         comeBack(std::nullopt, false);
     } else if (const auto act = readAct(line); act && act->what == Act::Back) {
         comeBack(act->a, false);
+    } else if (first == "ortak") {
+        int who = -1;
+        words >> who;
+        app.shared = who;
+        if (app.away && app.side == 0 && app.who != who)
+            comeBack(std::nullopt, true);
     } else if (first == "yerler") {
         app.others.clear();
         int who = 0;
         for (Box b; words >> who >> b.l >> b.t >> b.r >> b.b;)
             app.others[who] = b;
-        if (app.away && !app.others.count(app.who))
+        if (app.away && app.side != 0 && !app.others.count(app.who))
             comeBack(std::nullopt, true);
     }
 }
@@ -372,6 +387,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
         }
         case kGo: park(); break;
         case kBack: comeBack(std::nullopt, true); break;
+        case kSwitch: // aynı kısayol götürür ve getirir
+            if (app.away)
+                comeBack(std::nullopt, true);
+            else if (app.shared >= 0)
+                leave(0, app.shared, 32768);
+            break;
         case WM_TIMER: look(); break;
         }
     }

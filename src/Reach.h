@@ -7,7 +7,7 @@
 
 // İmlecin bir bilgisayardan öbürüne geçmesinin hesabı: kenarlar, dayanma, iki yanın konuştuğu satırlar. Windows'a dokunmaz.
 //
-// Yanlar: -1 sol, 1 sağ, -2 üst, 2 alt. "Yer", o yandaki kenar boyunca 0..65535: yukarıdan aşağı ya da soldan sağa.
+// Yanlar: -1 sol, 1 sağ, -2 üst, 2 alt; 0: aynı monitör, kenarı yok, ortadan girer ve kısayolla dönülür. "Yer", o yandaki kenar boyunca 0..65535: yukarıdan aşağı ya da soldan sağa.
 //
 //   ana -> öbür   gir <yan> <yer> <dpi>    ana bilgisayarın o yanından geçti; yer: öbür bilgisayarın kenarında
 //                 m <dx> <dy>              fare, ana bilgisayarın pikseliyle
@@ -15,6 +15,7 @@
 //                 t <dikey> <yatay>        tekerlek (120 bir tık)
 //                 k <vk> <tarama> <ek> <0|1>   tuş
 //                 pano                     döndü: oradaki son kopyayı ister (yalnızca bu istenince gönderilir)
+//                 monitor <kod> <üretici> <model>   "gir 0" ile birlikte: dönünce monitör bu girişe geri verilsin (Monitor.h)
 //                 cik                      ana bilgisayar vazgeçti: basılı ne varsa bırakılır
 //   öbür -> ana   don <yer>                geldiği kenardan geri çıktı
 //                 ekran <en> <boy> <dpi>   ekranlarının bütünü; bağlanınca ve değişince
@@ -22,7 +23,7 @@
 namespace gardi {
 
 struct Act {
-    enum What { Enter, Move, Button, Wheel, Key, Leave, Back, Screen, Who, Clip } what = Leave;
+    enum What { Enter, Move, Button, Wheel, Key, Leave, Back, Screen, Who, Clip, Monitor } what = Leave;
     int a = 0, b = 0, c = 0, d = 0; // satırdaki sırayla
 };
 std::optional<Act> readAct(const std::string& line); // bozuk ya da sınır dışıysa boş
