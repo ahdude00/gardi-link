@@ -116,6 +116,7 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $r = New-Object Drawing.Bitmap $s.Width, $s.Height
           [Drawing.Graphics]::FromImage($r).CopyFromScreen(0, 0, 0, 0, $r.Size); $u = [Drawing.Bitmap]::new("$d\uzak.bmp")
+          $r.Save("$d\burada.png"); $u.Save("$d\uzak.png")
           if ($u.Width -ne $r.Width -or $u.Height -ne $r.Height) { throw "Boyu tutmuyor: $($u.Width)x$($u.Height)" }
           $fark = 0; $n = 0
           for ($x = 4; $x -lt $r.Width; $x += 23) { for ($y = 4; $y -lt $r.Height - 60; $y += 19) { $p = $r.GetPixel($x, $y); $q = $u.GetPixel($x, $y); $fark += [math]::Abs($p.R - $q.R) + [math]::Abs($p.G - $q.G) + [math]::Abs($p.B - $q.B); $n += 3 } }
@@ -243,7 +244,7 @@ jobs:
         if: always()
         with:
           name: ekran
-          path: ${{ runner.temp }}/deneme/ekran.png
+          path: ${{ runner.temp }}/deneme/*.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         with:
