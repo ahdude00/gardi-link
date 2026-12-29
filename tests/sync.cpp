@@ -229,6 +229,16 @@ void many()
     s = t.calm(id);
     CHECK(all(mine) == all(theirs) && all(mine).size() < 400);
 
+    // Bu kez silinmesin: öbür yandan geri gelir
+    const auto full = all(mine);
+    for (const auto& [path, text] : full)
+        if (text != "/")
+            fs::remove(theirs / pathOf(path));
+    t.calm(id, SyncState::Held);
+    t.ana.master->reunite(id);
+    s = t.calm(id);
+    CHECK(all(mine) == full && all(theirs) == full);
+
     // Klasör bulunamıyorsa (disk çıkmış) boş sayılmaz
     fs::rename(theirs, t.lap.dir / "baska");
     s = t.calm(id, SyncState::Failed);

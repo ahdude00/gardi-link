@@ -335,6 +335,13 @@ void SyncMaster::confirm(const PairId& id)
     due(id, 0);
 }
 
+void SyncMaster::reunite(const PairId& id)
+{
+    const std::lock_guard<std::mutex> hold(m_lock);
+    m_reunite.insert(id);
+    due(id, 0);
+}
+
 void SyncMaster::linked(const Key& peer, const std::string& name)
 {
     const std::lock_guard<std::mutex> hold(m_lock);
@@ -493,6 +500,9 @@ void SyncMaster::run()
             m_with = pair->peer;
             m_doing = pair->id;
             m_broken = false;
+            std::error_code e;
+            if (m_reunite.erase(pair->id))
+                fs::remove(basePath(m_data, pair->id), e);
         }
         const bool again = pass(*pair, confirmed);
         const std::lock_guard<std::mutex> hold(m_lock);

@@ -75,6 +75,7 @@ public:
     void forget(const Key& peer);
     void syncNow(const PairId& id);
     void confirm(const PairId& id); // Held: bir kereliğine çok silmeye izin
+    void reunite(const PairId& id); // Held: silme; bir yanda silinmiş olanlar öbüründen geri gelsin (ilk karşılaşma gibi)
 
     // Station'dan gelenler
     void linked(const Key& peer, const std::string& name);
@@ -107,7 +108,7 @@ private:
     std::vector<SyncPair> m_pairs;
     std::map<PairId, SyncState> m_states;
     std::map<PairId, std::chrono::steady_clock::time_point> m_due;
-    std::set<PairId> m_confirmed;
+    std::set<PairId> m_confirmed, m_reunite;
     std::set<Key> m_prune; // birini kaldırdık, öbür yan da unutsun
     std::map<Key, std::string> m_links;
     std::optional<Key> m_with;     // süren işin karşısı; koparsa m_broken
