@@ -81,9 +81,13 @@ Station::Station(Options options, Events events)
         if (const fs::path folder = m_options.folder ? m_options.folder(c) : fs::path(); !folder.empty())
             Incoming::sweep(folder);
     if (m_options.listen) {
-        m_door = Socket::listen(m_options.port, &m_port);
+        for (int i = 0; i < 20 && !m_udp4.valid(); ++i) { // rastgele kapıda (0): UDP'si de boş olan bir numara
+            m_door = Socket::listen(m_options.port, &m_port);
+            m_udp4 = m_door.valid() ? Socket::udpListen(m_port, true, nullptr) : Socket();
+            if (m_options.port != 0)
+                break;
+        }
         if (m_door.valid()) {
-            m_udp4 = Socket::udpListen(m_port, true, nullptr);
             m_udp6 = Socket::udpListen(m_port, false, nullptr);
             m_threads.emplace_back([this] { acceptLoop(); });
             m_threads.emplace_back([this] { answerLoop(); });
