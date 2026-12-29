@@ -30,6 +30,7 @@ constexpr Shape kShapes[] = {
     {Act::Back, "don", 1, {0}, {65535}},
     {Act::Screen, "ekran", 3, {1, 1, 48}, {65535, 65535, 960}},
     {Act::Who, "kim", 1, {0}, {255}},
+    {Act::Clip, "pano", 0, {}, {}},
 };
 
 } // namespace

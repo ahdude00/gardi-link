@@ -29,6 +29,7 @@ struct Pc {
     std::vector<std::pair<Progress, Outcome>> finished;
     std::vector<std::pair<std::string, Bytes>> notes;
     std::vector<std::string> inputs;
+    std::vector<Bytes> clips;
     uint64_t most = 0; // bildirilen en ileri nokta
     int links = 0;
     std::atomic<bool> refuse{false};
@@ -57,6 +58,7 @@ struct Pc {
         e.unlinked = [=](const Key&, Failure f) { with([&] { unlinked.push_back(f); }); };
         e.progress = [=](const Progress& p) { with([&] { CHECK(p.done <= p.bytes); most = std::max(most, p.done); }); };
         e.finished = [=](const Progress& p, const Outcome& x) { with([&] { finished.emplace_back(p, x); }); };
+        e.clip = [=](const Key&, Bytes all) { with([&] { clips.push_back(std::move(all)); }); };
         e.input = [=](const Key&, const std::string& line) { with([&] { inputs.push_back(line); }); };
         e.note = [=](const Key&, const std::string& t, const Bytes& b) { with([&] { notes.emplace_back(t, b); }); };
         station = std::make_unique<Station>(std::move(o), std::move(e));
@@ -236,6 +238,14 @@ static void pairing()
     // Haber iki yöne
     CHECK(a.station->note(kb, "merhaba", {1, 2, 3}) && b.station->note(ka, "selam"));
     CHECK(until([&] { return a.get([&] { return a.notes.size() == 1; }) && b.get([&] { return b.notes.size() == 1; }); }));
+    Bytes big(20 * 1024 * 1024 + 5);
+    for (size_t i = 0; i < big.size(); ++i)
+        big[i] = uint8_t(i * 31 >> 7);
+    const std::atomic<bool> go{false}, cancelled{true};
+    CHECK(!a.station->clip(kb, big, cancelled) && !a.station->clip(kb, {}, go));
+    CHECK(a.station->clip(kb, big, go) && a.station->clip(kb, {9}, go) && b.station->clip(ka, {1, 2}, go));
+    CHECK(until([&] { return b.get([&] { return b.clips.size() == 2; }) && a.get([&] { return a.clips.size() == 1; }); }));
+    CHECK(b.get([&] { return b.clips[0] == big && b.clips[1] == Bytes{9}; }));
     for (int i = 0; i < 2000; ++i)
         CHECK(a.station->input(kb, "m " + std::to_string(i) + " 0"));
     CHECK(b.station->input(ka, "don 5"));

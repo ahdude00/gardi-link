@@ -1,5 +1,7 @@
 #include "Station.h"
 
+#include "Clip.h"
+
 #include <algorithm>
 #include <chrono>
 #include <utility>
@@ -45,6 +47,8 @@ struct Station::Link {
     std::string address;
     std::unique_ptr<Channel> channel;
     std::unique_ptr<Incoming> incoming;
+    Bytes clip; // gelmekte olan; yalnızca okuyan iş parçacığında
+    size_t clipSize = 0;
     std::thread sender;
 
     // m_lock altında
@@ -546,6 +550,24 @@ void Station::onMessage(Link& link, Msg type, Reader& r)
             tell(m_events.note, link.key, title, r.rest());
         break;
     }
+    case Msg::Clip: {
+        const size_t size = r.u32(), at = r.u32();
+        if (at == 0) {
+            link.clip.clear();
+            link.clipSize = size;
+        }
+        if (!r.ok || size == 0 || size > kMaxClip || size != link.clipSize || at != link.clip.size() || r.left() == 0 || r.left() > size - at) {
+            link.clip = {};
+            link.clipSize = 0;
+            break;
+        }
+        link.clip.insert(link.clip.end(), r.data(), r.data() + r.left());
+        if (link.clip.size() == size) {
+            link.clipSize = 0;
+            tell(m_events.clip, link.key, std::exchange(link.clip, {}));
+        }
+        break;
+    }
     case Msg::Input: {
         const Bytes line = r.rest();
         tell(m_events.input, link.key, std::string(line.begin(), line.end()));
@@ -721,6 +743,23 @@ bool Station::note(const Key& peer, const std::string& title, const Bytes& body)
         link = linkOf(peer);
     }
     return link && link->channel->send(Msg::Note, Writer().text(title).raw(body).out);
+}
+
+bool Station::clip(const Key& peer, const Bytes& all, const std::atomic<bool>& cancel)
+{
+    std::shared_ptr<Link> link;
+    {
+        const std::lock_guard<std::mutex> hold(m_lock);
+        link = linkOf(peer);
+    }
+    if (!link || all.empty() || all.size() > kMaxClip)
+        return false;
+    for (size_t at = 0; at < all.size(); at += kChunk) {
+        const size_t n = std::min(kChunk, all.size() - at);
+        if (cancel || !link->channel->sendBulk(Msg::Clip, Writer().u32(uint32_t(all.size())).u32(uint32_t(at)).raw(all.data() + at, n).out))
+            return false;
+    }
+    return true;
 }
 
 bool Station::input(const Key& peer, const std::string& line)

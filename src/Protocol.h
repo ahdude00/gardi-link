@@ -23,6 +23,7 @@ enum class Msg : uint8_t {
     Paired = 4,   // eşleşme iki yanda da kaydedildi
     Note = 5,     // Gardi'nin haberleri: başlık ve içerik (çekirdek anlamına bakmaz)
     Input = 6,    // fare ve klavye, bir satır (Reach.h)
+    Clip = 7,     // pano, parça parça: bütünün boyu, bu parçanın yeri, içerik
 
     Offer = 16,   // dosya listesi, parça parça
     Want = 17,    // alan: şu dosyayı şu bayttan sonra gönder

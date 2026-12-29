@@ -1,4 +1,5 @@
 // Ağa çıkmayan parçalar: okuma, adres, yol denetimi, bulucu, kayıt
+#include "Clip.h"
 #include "Files.h"
 #include "Finder.h"
 #include "Reach.h"
@@ -149,7 +150,7 @@ static void storing(const fs::path& dir)
 static void reaching()
 {
     // Satırlar: yazılan aynen okunur, bozuk olan hiçbir şey yaptırmaz
-    for (const char* good : {"gir 1 32768 96", "gir -1 0 144", "m -3 12", "b 1 1", "b 5 0", "t -120 0", "k 65 30 0 1", "cik", "don 65535", "gir -2 9 96", "gir 2 0 96", "ekran 1920 1080 144", "kim 3"}) {
+    for (const char* good : {"gir 1 32768 96", "gir -1 0 144", "m -3 12", "b 1 1", "b 5 0", "t -120 0", "k 65 30 0 1", "cik", "don 65535", "gir -2 9 96", "gir 2 0 96", "ekran 1920 1080 144", "kim 3", "pano"}) {
         const auto a = readAct(good);
         CHECK(a && write(*a) == good);
     }
@@ -223,6 +224,38 @@ static void reaching()
     CHECK(!p.add(100, 2086)); // geçince sıfırlanır
 }
 
+static Bytes picture(int32_t w, int32_t h, uint16_t bits, size_t pixels, uint32_t header = 40, uint32_t how = 0, uint32_t used = 0)
+{
+    Writer o;
+    o.u32(header).u32(uint32_t(w)).u32(uint32_t(h)).u16(1).u16(bits).u32(how).u32(0).u64(0).u32(used).u32(0);
+    o.out.resize(header + pixels, 7);
+    return o.out;
+}
+
+static void clipping()
+{
+    CHECK(soundDib(picture(3, 2, 24, 24)) && soundDib(picture(3, -2, 24, 24)) && soundDib(picture(2, 2, 32, 16, 124)));
+    CHECK(soundDib(picture(2, 2, 32, 16 + 12, 40, 3)) && !soundDib(picture(2, 2, 32, 16, 40, 3))); // maskelerin yeri
+    CHECK(soundDib(picture(8, 1, 8, 1024 + 8)) && !soundDib(picture(8, 1, 8, 8)) && soundDib(picture(8, 1, 8, 8 + 8, 40, 0, 2)));
+    CHECK(!soundDib(picture(3, 2, 24, 23)) && !soundDib(picture(0, 2, 24, 90)) && !soundDib(picture(-3, 2, 24, 90)) && !soundDib(picture(3, INT32_MIN, 24, 90)));
+    CHECK(!soundDib(picture(65535, 65535, 32, 100)) && !soundDib(picture(3, 2, 24, 90, 40, 1)) && !soundDib(picture(3, 2, 7, 90)) && !soundDib(picture(3, 2, 24, 90, 40, 0, 0xffffffff)));
+    CHECK(!soundDib({}) && !soundDib(Bytes(39)) && !soundDib(picture(3, 2, 24, 24, 20)));
+
+    const Bytes text{'a', 0, 0x1f, 1}, all = packClip({{ClipPart::Text, text}, {ClipPart::Html, {1, 2, 3}}, {ClipPart::Dib, picture(3, 2, 24, 24)}});
+    const auto back = unpackClip(all);
+    CHECK(back && back->size() == 3 && (*back)[0].data == text && (*back)[1].kind == ClipPart::Html && (*back)[2].data == picture(3, 2, 24, 24));
+    for (size_t cut = 0; cut < all.size(); ++cut) { // yarım kalan ya tümden bozuktur ya da tam bir parçanın sonudur
+        const auto some = unpackClip(Bytes(all.begin(), all.begin() + long(cut)));
+        CHECK(!some || cut == 9 || cut == 17);
+    }
+    CHECK(!unpackClip(packClip({{ClipPart::Text, text}, {ClipPart::Text, text}})));
+    CHECK(!unpackClip(packClip({{ClipPart::Text, {1, 2, 3}}})));
+    CHECK(!unpackClip(packClip({{ClipPart::Png, {1, 2, 3, 4, 5, 6, 7, 8, 9}}})));
+    CHECK(!unpackClip(packClip({{ClipPart::Dib, picture(3, 2, 24, 20)}})));
+    CHECK(!unpackClip(packClip({{ClipPart::Kind(77), text}})));
+    CHECK(unpackClip(packClip({{ClipPart::Kind(77), text}, {ClipPart::Text, text}}))->size() == 1); // tanımadığını atlar
+}
+
 int main()
 {
     const fs::path dir = fs::temp_directory_path() / ("gardi-parts-" + hex(randomArray<6>()));
@@ -233,6 +266,7 @@ int main()
     paths();
     finding();
     reaching();
+    clipping();
     storing(dir);
     fs::remove_all(dir);
     return finish("parts");

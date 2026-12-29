@@ -2,6 +2,7 @@
 // Kumanda, Karşılayıcı'nın yaptığını da duyar.
 //   test_fare <GardiKumanda.exe> <Karsilayici.exe> <boş klasör>
 #include "Child.h"
+#include "Clip.h"
 #include "Reach.h"
 #include "Station.h"
 #include "Test.h"
@@ -100,6 +101,43 @@ void lean(int side, int y) // kenara gidip dayanır
     }
 }
 
+// ---------------------------------------------------------------- kullanıcının panosu
+using Pieces = std::vector<std::pair<UINT, Bytes>>;
+void copy(const Pieces& pieces)
+{
+    CHECK(until([] { return OpenClipboard(edit) != 0; }));
+    EmptyClipboard();
+    for (const auto& [format, data] : pieces) {
+        const HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, data.size());
+        memcpy(GlobalLock(h), data.data(), data.size());
+        GlobalUnlock(h);
+        SetClipboardData(format, h);
+    }
+    CloseClipboard();
+}
+Bytes utf16(const std::wstring& s) { return Bytes(reinterpret_cast<const uint8_t*>(s.data()), reinterpret_cast<const uint8_t*>(s.data() + s.size())); }
+Bytes ended(Bytes b) { return b.push_back(0), b.push_back(0), b; }
+std::wstring copied()
+{
+    std::wstring out = L"(yok)";
+    if (!until([] { return OpenClipboard(edit) != 0; }))
+        return out;
+    if (const HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+        out = static_cast<const wchar_t*>(GlobalLock(h));
+        GlobalUnlock(h);
+    }
+    CloseClipboard();
+    return out;
+}
+Bytes picture()
+{
+    Writer o;
+    o.u32(40).u32(3).u32(2).u16(1).u16(32).u32(0).u32(24).u64(0).u32(0).u32(0);
+    for (uint8_t i = 0; i < 24; ++i)
+        o.u8(uint8_t(i * 9));
+    return o.out;
+}
+
 // ---------------------------------------------------------------- öbür bilgisayar
 void remote(const fs::path& greeter, const fs::path& dir)
 {
@@ -112,6 +150,7 @@ void remote(const fs::path& greeter, const fs::path& dir)
 
     std::mutex lock;
     std::vector<std::string> replies;
+    std::vector<Bytes> clips;
     Station::Options o;
     o.data = dir / "a";
     fs::create_directories(o.data);
@@ -121,6 +160,10 @@ void remote(const fs::path& greeter, const fs::path& dir)
     e.input = [&](const Key&, const std::string& s) {
         const std::lock_guard<std::mutex> hold(lock);
         replies.push_back(s);
+    };
+    e.clip = [&](const Key&, Bytes all) {
+        const std::lock_guard<std::mutex> hold(lock);
+        clips.push_back(std::move(all));
     };
     auto station = std::make_unique<Station>(o, e);
     station->pair(*Address::parse("127.0.0.1", kPort), code, true);
@@ -179,6 +222,53 @@ void remote(const fs::path& greeter, const fs::path& dir)
     tell("m 300 0"); // yolda kalan
     Sleep(200);
     CHECK(cursor().x == 0);
+
+    // Pano: gelen konur, istenince buradaki gider; ikisi de gerekmedikçe olmaz
+    const std::atomic<bool> go{false};
+    const auto bring = [&](const std::vector<ClipPart>& parts) { CHECK(station->clip(there, packClip(parts), go)); };
+    const auto asked = [&](size_t many) { // "pano" deyince gelenler
+        {
+            const std::lock_guard<std::mutex> hold(lock);
+            clips.clear();
+        }
+        tell("pano");
+        until([&] { const std::lock_guard<std::mutex> hold(lock); return clips.size() > 0; }, many ? 5000 : 700);
+        const std::lock_guard<std::mutex> hold(lock);
+        CHECK(clips.size() == many);
+        const auto parts = clips.empty() ? std::nullopt : unpackClip(clips[0]);
+        return parts ? *parts : std::vector<ClipPart>();
+    };
+    const UINT html = RegisterClipboardFormatW(L"HTML Format"), hush = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing"), history = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
+    copy({{CF_UNICODETEXT, ended(utf16(L"eski"))}});
+    bring({{ClipPart::Text, utf16(L"istenmeden")}}); // geçmeden gönderilen
+    Sleep(400);
+    CHECK(copied() == L"eski");
+    tell(enter);
+    bring({{ClipPart::Text, utf16(L"çığ 🎉\r\nikinci satır")}, {ClipPart::Html, bytesOf("<b>x</b>")}});
+    CHECK(until([] { return copied() == L"çığ 🎉\r\nikinci satır"; }));
+    CHECK(IsClipboardFormatAvailable(html));
+    CHECK(asked(0).empty()); // az önce gelen geri gitmez
+    copy({{CF_UNICODETEXT, ended(utf16(L"orada kopyalandı ğ"))}, {html, bytesOf("<i>y</i>")}});
+    auto got = asked(1);
+    CHECK(got.size() == 2 && got[0].kind == ClipPart::Text && got[0].data == utf16(L"orada kopyalandı ğ") && got[1].kind == ClipPart::Html);
+    CHECK(asked(0).empty()); // değişmedi
+    copy({{CF_UNICODETEXT, ended(utf16(L"parola"))}, {hush, {1}}});
+    CHECK(asked(0).empty());
+    copy({{CF_UNICODETEXT, ended(utf16(L"parola"))}, {history, {0, 0, 0, 0}}});
+    CHECK(asked(0).empty());
+    copy({{CF_DIB, picture()}});
+    got = asked(1);
+    CHECK(got.size() == 1 && got[0].kind == ClipPart::Dib && got[0].data.size() >= picture().size() && Bytes(got[0].data.begin(), got[0].data.begin() + ptrdiff_t(picture().size())) == picture());
+    tell(enter);
+    bring({{ClipPart::Dib, picture()}});
+    CHECK(until([] { return IsClipboardFormatAvailable(CF_BITMAP) != 0; }));
+    tell(enter);
+    Sleep(200);
+    copy({{CF_UNICODETEXT, ended(utf16(L"daha yeni"))}}); // gelen yoldayken burada kopyalandı
+    bring({{ClipPart::Text, utf16(L"geç kalan")}});
+    Sleep(500);
+    CHECK(copied() == L"daha yeni");
+    std::printf("pano denendi\n");
 
     // Tuş ve düğme basılıyken bağlantı gider: ikisi de bırakılır
     tell("gir -2 65535 " + std::to_string(dpi)); // ana bilgisayarın üstünden: buranın altından girer

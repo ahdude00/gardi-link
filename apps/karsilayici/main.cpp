@@ -11,6 +11,7 @@
 //   --izin | --izin-sil   yönetici olarak: güvenlik duvarı kuralı
 //   --deneme <klasör>     hiçbir şey kurmadan o klasörle çalışır; kodu <klasör>\kod.txt'ye yazar (derleme sunucusu)
 #include "Child.h"
+#include "Clip.h"
 #include "Hands.h"
 
 #include <windows.h>
@@ -191,6 +192,7 @@ struct App {
 
     Child guest;
     Hands hands;
+    std::unique_ptr<Clip> clip;
     Key guestOf{};          // misafirin konuştuğu bilgisayar
     bool guestHere = false; // o bilgisayar bağlı
     ULONGLONG guestSince = 0;
@@ -365,7 +367,17 @@ void startStation()
                     app.guest.send(line);
             });
     };
+    e.clip = [](const Key& key, Bytes all) { app.clip->take(key, std::move(all)); };
     e.input = [](const Key& key, const std::string& line) {
+        if (const auto a = readAct(line); a && a->what == Act::Enter) {
+            app.clip->expect(key); // faresiyle geldi: kopyaladığı da gelebilir
+        } else if (a && a->what == Act::Clip) {
+            app.clip->offer(key, [key](const Bytes& all, const std::atomic<bool>& cancel) {
+                Station* s = app.station.get(); // clip, station'dan önce durdurulur
+                return s && s->clip(key, all, cancel);
+            });
+            return;
+        }
         app.hands.act(key, line, [&key](const std::string& reply) {
             if (Station* s = app.station.get()) // kapanırken gelmiş olabilir
                 s->input(key, reply);
@@ -406,6 +418,7 @@ void startStation()
         default: tellNews(wide(p.name) + L" alınamadı."); break;
         }
     };
+    app.clip = std::make_unique<Clip>();
     app.station = std::make_unique<Station>(std::move(o), std::move(e));
     if (app.station->listening() && app.station->store().peers().empty())
         app.station->openPairing();
@@ -431,7 +444,7 @@ void update()
         small_ = L"Kapım (47610) başka bir programda. Onu kapatıp beni yeniden aç.";
     } else if (!code.empty()) {
         big = wide(code.substr(0, 3) + " " + code.substr(3));
-        small_ = L"Ana bilgisayarda bu kodu yaz. Eşleşince oradaki Gardi bu bilgisayarda da çalışabilecek, fareyi ve klavyeyi kullanabilecek. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
+        small_ = L"Ana bilgisayarda bu kodu yaz. Eşleşince oradaki Gardi bu bilgisayarda da çalışabilecek, fareyi, klavyeyi ve panoyu kullanabilecek. Kod beş dakika geçerli." + (news.empty() ? L"" : L"\n\n" + news);
         button = L"Vazgeç";
     } else {
         folder = true;
@@ -494,6 +507,7 @@ void removeAll()
     if (MessageBoxW(app.window, L"Karşılayıcı kaldırılsın mı? Eşleştiğin bilgisayarları unuturum; gelen dosyaların yerinde kalır.", kTitle, MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
     app.guest.stop();
+    app.clip->stop();
     app.station.reset();
     startWithWindows(false);
     const bool gone = elevated(self(), L"--izin-sil", app.window);
@@ -707,6 +721,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
             DispatchMessageW(&m);
         }
     app.guest.stop();
+    if (app.clip)
+        app.clip->stop();
     app.station.reset();
     CoUninitialize();
     return 0;

@@ -75,6 +75,12 @@ bağlantı kopunca basılı tuşları bırakır. Tuşun yeri (tarama kodu) gider
 
 Ana bilgisayarda tuşları dinleyen program ayrıdır (`apps/kumanda`): ağa çıkmaz, geçilmemişken hiçbir tuşu bildirmez.
 
+## 8. Pano
+
+`Clip` mesajları: bütünün boyu, bu parçanın yeri, içerik; en çok 64 MB. Arayan geçerken (`gir`) kendi panosunu yollar, dönünce
+`pano` satırıyla dinleyeninkini ister; dinleyen istenmeden göndermez. İki yan da ancak beklediği sırada ve o arada kendisinde yeni
+bir şey kopyalanmadıysa panosuna koyar. Biçimler `src/Clip.h`'de; resmin başlığı verisine sığmıyorsa hiçbiri konmaz.
+
 ## Neye karşı korur, neye karşı korumaz
 
 | | |
@@ -83,5 +89,5 @@ Ana bilgisayarda tuşları dinleyen program ayrıdır (`apps/kumanda`): ağa ç�
 | Eşleşirken araya giren | Kodu bilmiyorsa bir denemede bir kod tahmin edebilir. |
 | Sonradan araya giren | Kalıcı kimlikler sabitlendiği için iki tarafın yerine de geçemez. |
 | Aynı ağdaki yabancı | Eşleşme kapalıyken cevap alamaz. Kapının açık olduğunu bağlanmayı deneyerek anlayabilir. |
-| **Eşleşilmiş bilgisayar** | Dosya gönderebilir; hedef klasörün dışına yazamaz, var olanı ezemez. Gönderdiği dosyanın zararsız olduğunu kimse denetlemez. Dinleyende Misafir Gardi olarak program da çalıştırabilir, faresini ve klavyesini kullanabilir. |
+| **Eşleşilmiş bilgisayar** | Dosya gönderebilir; hedef klasörün dışına yazamaz, var olanı ezemez. Gönderdiği dosyanın zararsız olduğunu kimse denetlemez. Dinleyende Misafir Gardi olarak program da çalıştırabilir, faresini, klavyesini ve panosunu kullanabilir. |
 | **Bu bilgisayarda çalışan başka bir program** | Aynı kullanıcıyla çalışıyorsa kimliği okuyabilir; buna karşı koruma yok. |

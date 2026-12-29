@@ -14,6 +14,7 @@
 //                 b <1..5> <0|1>           düğme: sol, sağ, orta, yandakiler
 //                 t <dikey> <yatay>        tekerlek (120 bir tık)
 //                 k <vk> <tarama> <ek> <0|1>   tuş
+//                 pano                     döndü: oradaki son kopyayı ister (yalnızca bu istenince gönderilir)
 //                 cik                      ana bilgisayar vazgeçti: basılı ne varsa bırakılır
 //   öbür -> ana   don <yer>                geldiği kenardan geri çıktı
 //                 ekran <en> <boy> <dpi>   ekranlarının bütünü; bağlanınca ve değişince
@@ -21,7 +22,7 @@
 namespace gardi {
 
 struct Act {
-    enum What { Enter, Move, Button, Wheel, Key, Leave, Back, Screen, Who } what = Leave;
+    enum What { Enter, Move, Button, Wheel, Key, Leave, Back, Screen, Who, Clip } what = Leave;
     int a = 0, b = 0, c = 0, d = 0; // satırdaki sırayla
 };
 std::optional<Act> readAct(const std::string& line); // bozuk ya da sınır dışıysa boş

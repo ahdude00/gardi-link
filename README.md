@@ -19,11 +19,13 @@ Qt'siz, saf C++17. Gardi bunu submodule olarak alır; ayrıca kurulması gereken
   Paket yalnızca eşleşilen bilgisayardan alınır; bağlantı kopunca misafir kapanır.
 - **Fare ve klavye:** Ana bilgisayarın ekranının, öbür bilgisayardan yana olan kenarına (dört yandan biri) dayanınca imleç oraya geçer (`GardiKumanda.exe`, yalnızca
   açılınca çalışır). `Ctrl+Alt+Esc` her durumda geri getirir. Yönetici pencerelerine ve Windows'un izin ekranına uzanamaz.
+- **Pano:** Kopyalanan metin ve resim fareyle birlikte geçer, yalnızca geçilen bilgisayara. Parola yöneticilerinin gizli
+  işaretlediği gitmez; kopyalanan dosyalar daha geçmiyor.
 - **Birden çok bilgisayar:** Ana bilgisayar istediği kadarıyla eşleşir.
 
 ## Daha olmayanlar
 
-Pano, klasör eşitleme, Karşılayıcı'dan geri dosya gönderme.
+Klasör eşitleme, Karşılayıcı'dan geri dosya gönderme.
 
 Gönderen program kapanırsa yarım kalan gönderme unutulur; yeniden gönderilince baştan başlar.
 
