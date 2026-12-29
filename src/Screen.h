@@ -86,11 +86,10 @@ struct ScreenParts {
     std::function<std::unique_ptr<VideoEncoder>(Size)> encoder;
 };
 using DecoderMaker = std::function<std::unique_ptr<VideoDecoder>(Size)>;
-#ifdef _WIN32
+// Yalnızca Windows
 ScreenParts windowsScreen();
 std::unique_ptr<VideoEncoder> windowsEncoder(Size size);
 std::unique_ptr<VideoDecoder> windowsDecoder(Size size);
-#endif
 
 using ScreenWire = std::function<bool(const Key&, const Bytes&)>; // Station::screen
 
