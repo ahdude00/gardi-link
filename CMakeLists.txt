@@ -117,6 +117,7 @@ if(GARDI_LINK_TEST)
     enable_testing()
     if(WIN32) # Karşılayıcı'nın açacağı sahte bir Misafir Gardi
         add_executable(sahte-misafir tests/sahte-misafir.cpp)
+        target_compile_features(sahte-misafir PRIVATE cxx_std_17)
         add_executable(test_fare tests/fare.cpp tests/Test.h) # gerçek masaüstü ister, ctest'e girmez
         gardi_program(test_fare)
         target_link_libraries(test_fare PRIVATE user32 shcore)
