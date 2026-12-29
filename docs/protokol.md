@@ -63,6 +63,9 @@ içinde `Gardi.exe` varsa yerine koyar, `Hello`'da o özeti söyler (arayan ayn�
 `Gardi.exe --misafir` çalıştırır. İki Gardi, başlığı `gardi` olan `Note` mesajlarıyla konuşur; Karşılayıcı bunları misafirin
 girişine ve çıkışına satır satır aktarır, ayrıca gelen dosyaları haber verir (`{"op":"paket",…}`).
 
+Misafirin `!` ile başlayan satırları Karşılayıcı'yadır ve öbürüne geçmez: üstüne bırakılan her şey için `!yol <yol>`, sonunda
+`!gonder`. Karşılayıcı bunları ana bilgisayara gönderir, misafire `{"op":"yolda","ad":…}` der; ad boşsa gönderilecek bir şey yoktur.
+
 **Eşleşmek, o bilgisayara burada program çalıştırma izni vermektir.** Karşılayıcı bunu kodu gösterirken söyler.
 
 Pakette daha yeni bir `Karsilayici.exe` varsa çalışanın yerine geçer.

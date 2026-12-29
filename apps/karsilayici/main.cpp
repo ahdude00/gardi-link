@@ -1,4 +1,5 @@
-// Karşılayıcı: öbür bilgisayarda bir kez açılan küçük program. Kabloyu bekler, kodla eşleşir, gönderilen dosyaları alır.
+// Karşılayıcı: öbür bilgisayarda bir kez açılan küçük program. Kabloyu bekler, kodla eşleşir, gönderilen dosyaları alır;
+// penceresine, "Gönder > Gardi"ye ya da Misafir Gardi'nin üstüne bırakılanı ana bilgisayara yollar.
 //
 // İlk açılışta kendini kullanıcının klasörüne kopyalar, yönetici onayıyla güvenlik duvarına yalnızca bu program, bu kapı ve
 // yalnızca aynı ağdaki bilgisayarlar için bir izin ekler, Windows ile başlar. "Kaldır" hepsini geri alır.
@@ -9,6 +10,7 @@
 //   --sessiz              penceresiz başlar (Windows açılırken)
 //   --guncelle            Misafir Gardi'nin paketinden çıkan yeni sürüm: çalışanın yerine geçer
 //   --yenileme            az önce yenilenemedi: bu açılışta yeniden denenmesin
+//   --gonder <yol>...     çalışan Karşılayıcı'ya verir (Gönder menüsü)
 //   --izin | --izin-sil   yönetici olarak: güvenlik duvarı kuralı
 //   --deneme <klasör>     hiçbir şey kurmadan o klasörle çalışır; kodu <klasör>\kod.txt'ye yazar (derleme sunucusu)
 #include "Child.h"
@@ -20,8 +22,12 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include <algorithm>
+#include <chrono>
 #include <deque>
 #include <fstream>
+#include <future>
+#include <utility>
 
 using namespace gardi;
 
@@ -31,6 +37,7 @@ constexpr wchar_t kClass[] = L"GardiKarsilayici", kTitle[] = L"Gardi Karşılay�
 constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", kRunName[] = L"GardiKarsilayici";
 constexpr wchar_t kOwnKey[] = L"Software\\myGuard\\GardiKarsilayici";
 constexpr UINT kUpdate = WM_APP + 1, kTray = WM_APP + 2, kShow = WM_APP + 3, kTask = WM_APP + 4;
+constexpr ULONG_PTR kSend = 0x47524449; // WM_COPYDATA: UTF-16 yollar, her birinin sonunda sıfır
 enum Id { Main = 100, Folder, Remove, Open, Quit };
 
 std::wstring wide(const std::string& s) { return pathOf(s).wstring(); }
@@ -158,6 +165,58 @@ void startWithWindows(bool on)
     }
 }
 
+// Dosyaya sağ tıklayınca "Gönder" altında görünen kısayol
+fs::path sendTo() { return known(FOLDERID_SendTo) / L"Gardi (ana bilgisayara).lnk"; }
+void offerInExplorer(bool on)
+{
+    std::error_code e;
+    if (!on) {
+        fs::remove(sendTo(), e);
+        return;
+    }
+    const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
+    IShellLinkW* link = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) {
+        link->SetPath(place().c_str());
+        link->SetArguments(L"--gonder");
+        link->SetDescription(L"Gardi'yle ana bilgisayara gönderir");
+        IPersistFile* file = nullptr;
+        if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))) {
+            file->Save(sendTo().c_str(), TRUE);
+            file->Release();
+        }
+        link->Release();
+    }
+    if (com)
+        CoUninitialize();
+}
+
+// Gönder menüsünden: yolları çalışan kopyaya verir, o yoksa açar
+int handToRunning(const std::vector<std::wstring>& paths)
+{
+    std::wstring all;
+    for (const std::wstring& p : paths) {
+        std::error_code e;
+        const fs::path at = fs::absolute(p, e);
+        if (!e && fs::exists(at, e))
+            (all += at.wstring()) += L'\0';
+    }
+    HWND to = FindWindowW(kClass, nullptr);
+    if (!to && installed())
+        ShellExecuteW(nullptr, L"open", place().c_str(), L"--sessiz", nullptr, SW_SHOWNORMAL);
+    for (int i = 0; i < 100 && !to; ++i) {
+        Sleep(100);
+        to = FindWindowW(kClass, nullptr);
+    }
+    COPYDATASTRUCT data{kSend, DWORD(all.size() * sizeof(wchar_t)), all.data()};
+    DWORD_PTR taken = 0;
+    if (all.empty() || !to || !SendMessageTimeoutW(to, WM_COPYDATA, 0, LPARAM(&data), SMTO_ABORTIFHUNG, 10000, &taken) || !taken) {
+        MessageBoxW(nullptr, L"Gönderemedim. Karşılayıcı açık ve bir bilgisayarla eşleşmiş olmalı.", kTitle, MB_OK | MB_ICONINFORMATION);
+        return 1;
+    }
+    return 0;
+}
+
 // Yerine kopyalar, izni alır, oradan başlatır
 bool install(HWND owner)
 {
@@ -179,6 +238,7 @@ bool install(HWND owner)
     const DWORD one = 1;
     RegSetKeyValueW(HKEY_CURRENT_USER, kOwnKey, L"Izin", REG_DWORD, &one, sizeof one);
     startWithWindows(true);
+    offerInExplorer(true);
     return true;
 }
 
@@ -203,6 +263,7 @@ struct App {
     Key guestOf{};          // misafirin konuştuğu bilgisayar
     bool guestHere = false; // o bilgisayar bağlı
     ULONGLONG guestSince = 0;
+    std::vector<std::future<void>> sends; // taranmakta olan gönderiler; Station bunlardan sonra kapanır
 } app;
 
 void onUi(std::function<void()> f)
@@ -223,22 +284,7 @@ void tellNews(const std::wstring& s)
     refresh();
 }
 
-// ---------------------------------------------------------------- Misafir Gardi
-
-fs::path guests() { return app.data / "misafir"; }
-fs::path current() // kurulu olan; yoksa boş
-{
-    std::ifstream f(guests() / "simdiki.txt");
-    std::string name;
-    std::getline(f, name);
-    std::error_code e;
-    return !name.empty() && fs::exists(guests() / pathOf(name) / "Gardi.exe", e) ? guests() / pathOf(name) : fs::path();
-}
-// "surum-" ve 16 onaltılık hane: paketin içeriğinin özeti
-bool isPackage(const std::string& name)
-{
-    return name.size() == 22 && name.compare(0, 6, "surum-") == 0 && name.find_first_not_of("0123456789abcdef", 6) == std::string::npos;
-}
+// ---------------------------------------------------------------- ana bilgisayara gönderme
 
 std::string quoted(const std::string& s)
 {
@@ -256,6 +302,95 @@ std::string quoted(const std::string& s)
     return out + '"';
 }
 
+// Pencere kapalıyken bildirim olarak da gösterir; pencerenin iş parçacığından
+void announce(const std::wstring& s)
+{
+    tellNews(s);
+    if (IsWindowVisible(app.window) || app.trial)
+        return;
+    NOTIFYICONDATAW n = app.tray;
+    n.uFlags = NIF_INFO;
+    n.dwInfoFlags = NIIF_USER | NIIF_NOSOUND;
+    n.hBalloonIcon = app.tray.hIcon;
+    wcsncpy_s(n.szInfoTitle, L"Gardi", _TRUNCATE);
+    wcsncpy_s(n.szInfo, s.c_str(), _TRUNCATE);
+    Shell_NotifyIconW(NIM_MODIFY, &n);
+}
+
+// to boşsa misafirin geldiği, o da yoksa bağlı ya da eşleşilmiş ilk bilgisayar. false: gönderilecek kimse yok
+bool sendItems(std::vector<fs::path> items, std::optional<Key> to, bool fromGuest)
+{
+    if (!app.station || items.empty())
+        return false;
+    const auto links = app.station->links();
+    if (!to) {
+        const auto peers = app.station->store().peers();
+        if (peers.empty()) {
+            announce(L"Önce ana bilgisayardaki Gardi'yle eşleşmeliyim.");
+            return false;
+        }
+        to = app.guestHere ? app.guestOf : links.empty() ? peers.front().key : links.front().key;
+    }
+    app.sends.erase(std::remove_if(app.sends.begin(), app.sends.end(), [](std::future<void>& f) { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }), app.sends.end());
+    app.sends.push_back(std::async(std::launch::async, [items = std::move(items), to = *to, fromGuest] { // büyük klasörü taramak sürebilir
+        std::vector<std::string> skipped;
+        const bool ok = app.station->send(to, items, Cargo::Files, &skipped).has_value();
+        const std::string first = utf8(items[0].filename().empty() ? items[0].root_name() : items[0].filename());
+        onUi([ok, first, more = items.size() - 1, skipped = skipped.size(), to, fromGuest] {
+            if (fromGuest) // Gardi elinde paketle yola çıkar; ad boşsa götürecek bir şey yok
+                app.guest.send("{\"op\":\"yolda\",\"ad\":" + quoted(ok ? first : "") + ",\"cok\":" + std::to_string(more) + "}");
+            if (!ok)
+                return announce(L"“" + wide(first) + L"” içinde gönderebileceğim bir şey yok.");
+            const auto links = app.station->links();
+            if (std::none_of(links.begin(), links.end(), [&](const Linked& l) { return l.key == to; }))
+                announce(L"Aldım. Kablo takılınca “" + wide(first) + L"” gider.");
+            else if (skipped)
+                tellNews(std::to_wstring(skipped) + L" öğe okunamadığı için gitmiyor.");
+        });
+    }));
+    return true;
+}
+
+void sent(const Progress& p, const Outcome& o) // Station'ın iş parçacığından
+{
+    const std::wstring name = L"“" + wide(p.name) + L"”" + (p.items > 1 ? L" ve " + std::to_wstring(p.items - 1) + L" öğe daha" : L"");
+    std::wstring s;
+    switch (o.how) {
+    case Outcome::Ok: s = name + L" ana bilgisayarda."; break;
+    case Outcome::Partial: s = name + L" gitti, " + std::to_wstring(o.missedCount) + L" dosya gidemedi."; break;
+    case Outcome::Cancelled: s = name + L": vazgeçildi."; break;
+    case Outcome::NoSpace: s = L"Ana bilgisayarda " + name + L" için yer yok."; break;
+    case Outcome::Refused: s = L"Ana bilgisayar " + name + L" paketini almadı."; break;
+    case Outcome::Failed: s = name + L" gönderilemedi."; break;
+    }
+    onUi([s] { announce(s); });
+}
+
+void closeStation()
+{
+    if (app.clip)
+        app.clip->stop();
+    app.sends.clear(); // tarama biter
+    app.station.reset();
+}
+
+// ---------------------------------------------------------------- Misafir Gardi
+
+fs::path guests() { return app.data / "misafir"; }
+fs::path current() // kurulu olan; yoksa boş
+{
+    std::ifstream f(guests() / "simdiki.txt");
+    std::string name;
+    std::getline(f, name);
+    std::error_code e;
+    return !name.empty() && fs::exists(guests() / pathOf(name) / "Gardi.exe", e) ? guests() / pathOf(name) : fs::path();
+}
+// "surum-" ve 16 onaltılık hane: paketin içeriğinin özeti
+bool isPackage(const std::string& name)
+{
+    return name.size() == 22 && name.compare(0, 6, "surum-") == 0 && name.find_first_not_of("0123456789abcdef", 6) == std::string::npos;
+}
+
 void openGuest()
 {
     const fs::path dir = current();
@@ -263,7 +398,15 @@ void openGuest()
         return;
     app.guestSince = GetTickCount64();
     const Key peer = app.guestOf;
-    const bool ok = app.guest.start(dir / "Gardi.exe", L"--misafir", [peer](const std::string& line) { app.station->note(peer, "gardi", bytesOf(line)); },
+    const bool ok = app.guest.start(dir / "Gardi.exe", L"--misafir", [peer, items = std::make_shared<std::vector<fs::path>>()](const std::string& line) {
+                                        // "!" ile başlayan bizedir: üstüne bırakılanlar tek tek, sonra "!gonder"
+                                        if (line.rfind("!yol ", 0) == 0)
+                                            items->push_back(pathOf(line.substr(5)));
+                                        else if (line == "!gonder")
+                                            onUi([peer, all = std::exchange(*items, {})] { sendItems(all, peer, true); });
+                                        else if (line[0] != '!')
+                                            app.station->note(peer, "gardi", bytesOf(line));
+                                    },
                                     [] {
                                         onUi([] {
                                             app.guest.stop();
@@ -274,7 +417,8 @@ void openGuest()
                                         });
                                     });
     if (!ok)
-        tellNews(L"Gardi burada açılamadı; dosyalar yine gelir.");
+        return tellNews(L"Gardi burada açılamadı; dosyalar yine gelir.");
+    app.guest.send("{\"op\":\"yapabilir\",\"gotur\":true}"); // eski Karşılayıcı bunu demez: misafir üstüne bırakılanı almaz
 }
 
 // Paketteki Karşılayıcı daha yeniyse o bizi kapatır, yerimize geçer
@@ -416,8 +560,9 @@ void startStation()
             }
             return;
         }
-        if (p.incoming)
-            onUi([key = p.peer, line = "{\"op\":\"paket\",\"sonuc\":" + std::to_string(int(o.how)) + ",\"eksik\":" + std::to_string(o.missedCount) + ",\"ad\":" + quoted(p.name)
+        if (!p.incoming)
+            return sent(p, o);
+        onUi([key = p.peer, line = "{\"op\":\"paket\",\"sonuc\":" + std::to_string(int(o.how)) + ",\"eksik\":" + std::to_string(o.missedCount) + ",\"ad\":" + quoted(p.name)
                                + ",\"yer\":" + quoted(o.places.empty() ? "" : utf8(o.places[0])) + "}"] {
                 if (app.guestHere && app.guestOf == key)
                     app.guest.send(line);
@@ -466,7 +611,7 @@ void update()
         std::wstring names;
         for (const Linked& l : links)
             names += (names.empty() ? L"" : L", ") + wide(l.name);
-        small_ = links.empty() ? (any ? L"Takınca kendiliğinden bağlanacağım. Bu pencereyi kapatabilirsin." : L"Yeni bir kod için düğmeye bas.") : names;
+        small_ = links.empty() ? (any ? L"Takınca kendiliğinden bağlanacağım. Bu pencereyi kapatabilirsin." : L"Yeni bir kod için düğmeye bas.") : names + L"\nOraya göndermek istediğin dosyayı buraya bırak.";
         if (!news.empty())
             small_ += L"\n\n" + news;
         button = L"Bilgisayar ekle";
@@ -519,9 +664,9 @@ void removeAll()
     if (MessageBoxW(app.window, L"Karşılayıcı kaldırılsın mı? Eşleştiğin bilgisayarları unuturum; gelen dosyaların yerinde kalır.", kTitle, MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
     app.guest.stop();
-    app.clip->stop();
-    app.station.reset();
+    closeStation();
     startWithWindows(false);
+    offerInExplorer(false);
     const bool gone = elevated(self(), L"--izin-sil", app.window);
     RegDeleteTreeW(HKEY_CURRENT_USER, kOwnKey);
     std::error_code e;
@@ -558,7 +703,31 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         wcsncpy_s(app.tray.szTip, kTitle, _TRUNCATE);
         Shell_NotifyIconW(NIM_ADD, &app.tray);
         layout();
+        DragAcceptFiles(w, TRUE);
         return 0;
+    }
+    case WM_DROPFILES: {
+        const HDROP drop = HDROP(wp);
+        std::vector<fs::path> items;
+        for (UINT i = 0, n = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0); i < n; ++i) {
+            std::wstring s(DragQueryFileW(drop, i, nullptr, 0) + 1, 0);
+            s.resize(DragQueryFileW(drop, i, s.data(), UINT(s.size())));
+            items.push_back(s);
+        }
+        DragFinish(drop);
+        sendItems(std::move(items), std::nullopt, false);
+        return 0;
+    }
+    case WM_COPYDATA: {
+        const auto* d = reinterpret_cast<const COPYDATASTRUCT*>(lp);
+        if (!d || d->dwData != kSend || !d->lpData || d->cbData % sizeof(wchar_t))
+            return FALSE;
+        const std::wstring all(static_cast<const wchar_t*>(d->lpData), d->cbData / sizeof(wchar_t));
+        std::vector<fs::path> items;
+        for (size_t at = 0, end; (end = all.find(L'\0', at)) != std::wstring::npos; at = end + 1)
+            if (end > at)
+                items.push_back(all.substr(at, end - at));
+        return sendItems(std::move(items), std::nullopt, false);
     }
     case WM_DISPLAYCHANGE:
         if (app.station)
@@ -666,11 +835,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
     int n = 0;
     wchar_t** v = CommandLineToArgvW(GetCommandLineW(), &n);
     const std::wstring first = n > 1 ? v[1] : L"", second = n > 2 ? v[2] : L"";
+    std::vector<std::wstring> rest;
+    for (int i = 2; i < n; ++i)
+        rest.push_back(v[i]);
     LocalFree(v);
     if (first == L"--izin")
         return firewall(true);
     if (first == L"--izin-sil")
         return firewall(false);
+    if (first == L"--gonder")
+        return handToRunning(rest);
     app.silent = first == L"--sessiz";
     app.trial = first == L"--deneme" && !second.empty();
 
@@ -725,6 +899,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
     // Kural yalnızca yerindeki kopya için geçerli; başka bir yerden açılan önce onu günceller ("Başla")
     if (app.trial || (installed() && fs::equivalent(self(), place(), e)))
         startStation();
+    if (app.station && !app.trial)
+        offerInExplorer(true); // eskisinin üstüne gelmiş olabilir
     if (app.station && second != L"--yenileme")
         renew(); // geçen sefer yarıda kaldıysa
     update();
@@ -737,9 +913,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
             DispatchMessageW(&m);
         }
     app.guest.stop();
-    if (app.clip)
-        app.clip->stop();
-    app.station.reset();
+    closeStation();
     CoUninitialize();
     return 0;
 }

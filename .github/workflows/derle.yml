@@ -84,6 +84,17 @@ jobs:
           $p = $duydu | Where-Object { $_ -match '"paket"' } | Select-Object -Last 1 | ConvertFrom-Json
           if ($p.sonuc -ne 0 -or $p.ad -ne 'iç klasör' -or -not (Test-Path -LiteralPath $p.yer)) { throw "Misafire yanlış söylendi: $p" }
           Start-Sleep 1; if (Get-Process Gardi -ErrorAction Ignore) { throw "Misafir kapanmadı" }
+          # Öbür yöne: Gönder menüsünün yaptığı ve misafirin üstüne bırakılan ana bilgisayara gelir
+          New-Item -ItemType Directory -Force "$d\orada\Şehir gezisi\alt" | Out-Null; Set-Content -LiteralPath "$d\orada\Şehir gezisi\alt\ğ.txt" 'gezi'; [IO.File]::WriteAllBytes("$d\orada\iki.bin", $b[0..999999])
+          Set-Content "$yer\gotur.txt" @("$d\orada\iki.bin", "$d\orada\Şehir gezisi") -Encoding utf8NoBOM
+          $bagli = Start-Process $arac '--veri', "`"$d\a`"", '--gelen', "`"$d\a gelen`"", 'bekle' -PassThru -WindowStyle Hidden
+          Bekle 'misafirden gelen' { (Test-Path -LiteralPath "$d\a gelen\Şehir gezisi\alt\ğ.txt") -and (Test-Path "$d\a gelen\iki.bin") }
+          Bekle 'misafire söylendi' { (Get-Content "$yer\duyduklari.txt" -Encoding UTF8) -match '"yolda","ad":"iki.bin","cok":1' }
+          if (-not ((Get-Content "$yer\duyduklari.txt" -Encoding UTF8) -match '"yapabilir"')) { throw "Misafire alabileceği söylenmedi" }
+          $g = Start-Process build\Release\Karsilayici.exe '--gonder', "`"$d\orada\iki.bin`"", "`"$d\orada\Şehir gezisi`"" -PassThru; if (-not $g.WaitForExit(15000) -or $g.ExitCode) { throw "Gönder menüsü olmadı" }
+          Bekle 'Gönder menüsünden gelen' { (Test-Path -LiteralPath "$d\a gelen\Şehir gezisi (2)\alt\ğ.txt") -and (Test-Path "$d\a gelen\iki (2).bin") }
+          if ((Get-FileHash "$d\a gelen\iki (2).bin").Hash -ne (Get-FileHash "$d\orada\iki.bin").Hash) { throw "İçerik tutmuyor" }
+          Stop-Process $bagli; Remove-Item "$yer\gotur.txt"; "öbür yöne: tamam"
           # Adı pakete benzemeyen bir şey çalıştırılmaz
           $z = New-Item -ItemType Directory -Force "$d\zararli"; Copy-Item build\Release\sahte-misafir.exe "$z\Gardi.exe"
           & $arac --veri "$d\a" paket "$z"; Start-Sleep 1
@@ -150,10 +161,14 @@ jobs:
             if ((Kurallar).Count) { throw "Güvenlik duvarı kuralı kaldı" }
             if ((Get-ItemProperty $run).PSObject.Properties['GardiKarsilayici']) { throw "Başlangıç kaydı kaldı" }
             if (Test-Path "$env:LOCALAPPDATA\myGuard\GardiKarsilayici") { throw "Kimlik kaldı" }
+            if (Test-Path "$([Environment]::GetFolderPath('SendTo'))\Gardi (ana bilgisayara).lnk") { throw "Gönder menüsünde kaldı" }
           }
 
           Kur build\Release\Karsilayici.exe
           if ((Get-ItemProperty $run).GardiKarsilayici -ne "`"$yer`" --sessiz") { throw "Windows ile başlamıyor" }
+
+          $gonder = "$([Environment]::GetFolderPath('SendTo'))\Gardi (ana bilgisayara).lnk"
+          $k = (New-Object -ComObject WScript.Shell).CreateShortcut($gonder); if ($k.TargetPath -ne $yer -or $k.Arguments -ne '--gonder') { throw "Gönder menüsünde yok: $($k.TargetPath) $($k.Arguments)" }
 
           # İkinci kez açılınca yeni bir kopya çalışmaz
           Start-Process $yer -Wait
