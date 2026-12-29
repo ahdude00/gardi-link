@@ -33,6 +33,8 @@ set(kaynaklar
     src/Net.h src/Net.cpp
     src/Channel.h src/Channel.cpp
     src/Files.h src/Files.cpp
+    src/Disk.h src/Disk.cpp
+    src/Tree.h src/Tree.cpp
     src/Store.h src/Store.cpp
     src/Finder.h src/Finder.cpp
     src/Station.h src/Station.cpp
@@ -125,8 +127,9 @@ if(GARDI_LINK_TEST)
             target_link_options(test_fare PRIVATE -municode)
         endif()
     endif()
-    foreach(ad crypto parts station)
+    foreach(ad crypto parts tree station)
         add_executable(test_${ad} tests/${ad}.cpp tests/Test.h)
+        target_include_directories(test_${ad} PRIVATE third_party/monocypher)
         gardi_program(test_${ad})
         add_test(NAME ${ad} COMMAND test_${ad})
         set_tests_properties(${ad} PROPERTIES TIMEOUT 180)
