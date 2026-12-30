@@ -151,11 +151,11 @@ static void storing(const fs::path& dir)
 static void reaching()
 {
     // Satırlar: yazılan aynen okunur, bozuk olan hiçbir şey yaptırmaz
-    for (const char* good : {"gir 1 32768 96", "gir -1 0 144", "m -3 12", "b 1 1", "b 5 0", "t -120 0", "k 65 30 0 1", "cik", "don 65535", "gir -2 9 96", "gir 2 0 96", "ekran 1920 1080 144", "kim 3", "pano", "gir 0 32768 96", "monitor 17 7885 23423"}) {
+    for (const char* good : {"gir 1 32768 96", "gir -1 0 144", "m -3 12", "b 1 1", "b 5 0", "t -120 0", "k 65 30 0 1", "cik", "don 65535", "gir -2 9 96", "gir 2 0 96", "ekran 1920 1080 144", "kim 3", "pano", "gir 0 32768 96", "monitor 17 7885 23423", "pencere", "yer 0 0", "yer 1919 1079"}) {
         const auto a = readAct(good);
         CHECK(a && write(*a) == good);
     }
-    for (const char* bad : {"", " ", "m", "m 1", "m 1 2 3", "m 1  2", "m a 2", "m 1 2 ", "m 99999 0", "m -", "m - 1", "b 0 1", "b 6 1", "b 1 2", "k 256 1 0 1", "k 1 1 0", "monitor 0 1 1", "monitor 17 1", "gir 3 5 96", "ekran 0 5 96", "ekran 1920 1080", "kim -1", "gir 1 70000 96",
+    for (const char* bad : {"", " ", "m", "m 1", "m 1 2 3", "m 1  2", "m a 2", "m 1 2 ", "m 99999 0", "m -", "m - 1", "b 0 1", "b 6 1", "b 1 2", "k 256 1 0 1", "k 1 1 0", "monitor 0 1 1", "yer -1 5", "yer 5", "pencere 1", "monitor 17 1", "gir 3 5 96", "ekran 0 5 96", "ekran 1920 1080", "kim -1", "gir 1 70000 96",
                             "gir 1 5 0", "cik 1", "don -1", "don", "M 1 2", "mm 1 2", "m 0x1 2", "m 99999999999999999999 1"})
         CHECK(!readAct(bad));
     CHECK(write({Act::Move, 1000000, -1000000}) == "m 32767 -32768");

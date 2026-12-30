@@ -31,6 +31,8 @@ constexpr Shape kShapes[] = {
     {Act::Screen, "ekran", 3, {1, 1, 48}, {65535, 65535, 960}},
     {Act::Who, "kim", 1, {0}, {255}},
     {Act::Clip, "pano", 0, {}, {}},
+    {Act::Window, "pencere", 0, {}, {}},
+    {Act::At, "yer", 2, {0, 0}, {65535, 65535}},
     {Act::Monitor, "monitor", 3, {1, 0, 0}, {255, 65535, 65535}},
 };
 

@@ -30,6 +30,7 @@ private:
     std::optional<gardi::Key> m_from; // şu an kullanan
     gardi::Desk m_desk;
     int m_side = 1;
+    bool m_window = false; // uzak ekran penceresinden
     double m_dpi = 96, m_x = 0, m_y = 0;
     gardi::Spot m_put;
     int64_t m_putAt = 0, m_since = 0;

@@ -645,7 +645,7 @@ void startStation()
     };
     e.clip = [](const Key& key, Bytes all) { app.clip->take(key, std::move(all)); };
     e.input = [](const Key& key, const std::string& line) {
-        if (const auto a = readAct(line); a && a->what == Act::Enter) {
+        if (const auto a = readAct(line); a && (a->what == Act::Enter || a->what == Act::Window)) {
             app.clip->expect(key); // faresiyle geldi: kopyaladığı da gelebilir
         } else if (a && a->what == Act::Clip) {
             app.clip->offer(key, [key](const Bytes& all, const std::atomic<bool>& cancel) {

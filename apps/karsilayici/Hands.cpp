@@ -53,7 +53,7 @@ void Hands::act(const Key& from, const std::string& line, const std::function<vo
     if (!a)
         return;
     const std::lock_guard<std::mutex> hold(m_lock);
-    if (a->what == Act::Enter) {
+    if (a->what == Act::Enter || a->what == Act::Window) {
         letGo();
         m_from = from;
         return enter(*a);
@@ -68,6 +68,13 @@ void Hands::act(const Key& from, const std::string& line, const std::function<vo
             m_from.reset();
             reply(write(back));
         }
+        break;
+    case Act::At:
+        if (!m_window || m_desk.empty())
+            break;
+        m_x = a->a; // ana ekranın sol üstü Windows'un sıfır noktasıdır
+        m_y = a->b;
+        put();
         break;
     case Act::Button: button(a->a, a->b != 0); break;
     case Act::Wheel:
@@ -112,9 +119,12 @@ std::string Hands::screen()
 void Hands::enter(const Act& a)
 {
     m_desk = desk();
+    m_window = a.what == Act::Window;
     m_side = -a.a; // onun sağından çıkan buraya soldan girer
-    m_dpi = a.c;
-    const Spot at = m_desk.entrance(m_side, a.b);
+    m_dpi = m_window ? 96 : a.c;
+    Spot at = m_desk.entrance(m_side, a.b);
+    if (POINT now; m_window && GetCursorPos(&now))
+        at = {now.x, now.y};
     m_x = at.x;
     m_y = at.y;
     m_since = int64_t(GetTickCount64());
@@ -122,7 +132,8 @@ void Hands::enter(const Act& a)
     if (DWORD old = 0; !GetSystemMetrics(SM_MOUSEPRESENT) && setMouseKeys(MKF_AVAILABLE | MKF_MOUSEKEYSON | MKF_REPLACENUMBERS, &old))
         m_mouseKeys = old;
     SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED); // ekranı kapanmışsa açılsın
-    put();
+    if (!m_window)
+        put();
 }
 
 void Hands::put()

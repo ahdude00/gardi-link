@@ -284,6 +284,35 @@ void remote(const fs::path& greeter, const fs::path& dir)
         CHECK(replies.size() == 2);
     }
     tell("cik");
+    // Uzak ekran penceresi: imleç yerinden başlar, söylenen noktaya gider, kenardan çıkmaz
+    SetCursorPos(200, 150);
+    tell("yer 300 300"); // girmeden olmaz
+    tell("pencere");
+    Sleep(200);
+    CHECK(cursor().x == 200 && cursor().y == 150);
+    const int right = GetSystemMetrics(SM_CXSCREEN) - 1, bottom = GetSystemMetrics(SM_CYSCREEN) - 1;
+    for (const POINT p : {POINT{300, 260}, POINT{0, 0}, POINT{right, bottom}, POINT{1, bottom}, POINT{right, 1}, POINT{317, 283}}) {
+        tell("yer " + std::to_string(p.x) + " " + std::to_string(p.y));
+        CHECK(until([&] { return cursor().x == p.x && cursor().y == p.y; }));
+    }
+    tell("yer 60000 60000"); // ekranın dışı: en yakın köşe
+    CHECK(until([&] { return cursor().x == right && cursor().y == bottom; }));
+    for (int i = 0; i < 5; ++i)
+        tell("yer " + std::to_string(right) + " 200");
+    Sleep(300);
+    {
+        const std::lock_guard<std::mutex> hold(lock);
+        CHECK(replies.size() == 2);
+    }
+    tell("cik");
+    tell("yer 100 100");
+    Sleep(150);
+    CHECK(cursor().x == right);
+    tell(enter);
+    tell("yer 100 100"); // kenardan girilmişse nokta söylenmez
+    Sleep(150);
+    CHECK(cursor().x != 100);
+    tell("cik");
     tell(enter);
     tell("m 100 0");
     tell("b 1 1");

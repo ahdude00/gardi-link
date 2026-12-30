@@ -102,7 +102,9 @@ Dinleyen klasörünü değiştirince numarası da değişir: arayan eski hâle b
 `Screen` mesajları. Arayan açar (`Open`: oturum, penceredeki yer), dinleyen H.264 kareleri yollar; arayan çözdüğü her kareyi söyler
 (`Seen`) ve yolda en çok iki kare olur: yetişilemezse kare atlanır, gecikme birikmez. Hiçbir kare kaybolmadığı için baştan
 çözülebilen yalnızca ilkidir; çözücü takılırsa yenisi istenir (`Again`). İmleç ayrıca gider. Yalnızca dinleyen ekranını verir,
-bakıldığını kendi penceresinde ve bildirim alanında söyler. Ayrıntısı `src/Screen.h`'de.
+bakıldığını kendi penceresinde ve bildirim alanında söyler.
+
+Pencerenin içinden kullanınca `Input` satırları gider: `pencere` ile başlar, `yer` imlecin noktasını söyler, `cik` ile biter. Ayrıntısı `src/Screen.h`'de.
 
 ## Neye karşı korur, neye karşı korumaz
 

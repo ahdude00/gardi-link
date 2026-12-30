@@ -10,6 +10,8 @@
 // Yanlar: -1 sol, 1 sağ, -2 üst, 2 alt; 0: aynı monitör, kenarı yok, ortadan girer ve kısayolla dönülür. "Yer", o yandaki kenar boyunca 0..65535: yukarıdan aşağı ya da soldan sağa.
 //
 //   ana -> öbür   gir <yan> <yer> <dpi>    ana bilgisayarın o yanından geçti; yer: öbür bilgisayarın kenarında
+//                 pencere                  uzak ekran penceresinden kullanıyor: imleç yerinde kalır, kenardan çıkmaz
+//                 yer <x> <y>              imleç ana ekranın bu noktasına (yalnızca "pencere"den sonra)
 //                 m <dx> <dy>              fare, ana bilgisayarın pikseliyle
 //                 b <1..5> <0|1>           düğme: sol, sağ, orta, yandakiler
 //                 t <dikey> <yatay>        tekerlek (120 bir tık)
@@ -23,7 +25,7 @@
 namespace gardi {
 
 struct Act {
-    enum What { Enter, Move, Button, Wheel, Key, Leave, Back, Screen, Who, Clip, Monitor } what = Leave;
+    enum What { Enter, Move, Button, Wheel, Key, Leave, Back, Screen, Who, Clip, Monitor, Window, At } what = Leave;
     int a = 0, b = 0, c = 0, d = 0; // satırdaki sırayla
 };
 std::optional<Act> readAct(const std::string& line); // bozuk ya da sınır dışıysa boş
